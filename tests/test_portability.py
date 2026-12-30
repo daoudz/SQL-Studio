@@ -433,6 +433,20 @@ def test_huggingface_root_layout_from_hub_and_bundle(
     assert report["valid"] is True, report["errors"]
     assert report["gguf_valid"] is True
     assert report["total_mb"] < 20.0
+    assert (staging / "frozen_eval.json").is_file()
+    assert (staging / "dataset_manifest.json").is_file()
+    assert (staging / "micro_llm" / "evaluate.py").is_file()
+
+    # Verify verify_hf_bundle rejects accidental __pycache__ / .pyc artifacts
+    pycache = staging / "micro_llm" / "__pycache__"
+    pycache.mkdir(parents=True, exist_ok=True)
+    stale_pyc = pycache / "evaluate.cpython-314.pyc"
+    stale_pyc.write_bytes(b"bytecode")
+    bad_report = verify_hf_bundle(staging)
+    assert bad_report["valid"] is False
+    assert any("Forbidden file" in e for e in bad_report["errors"])
+    stale_pyc.unlink()
+    pycache.rmdir()
 
     # Verify root Ollama-on-Hub files and relative paths
     assert "<|task:generate|>" in (staging / "template").read_text(encoding="utf-8")
@@ -451,7 +465,7 @@ def test_huggingface_root_layout_from_hub_and_bundle(
     repo_root_client = MicroSQLClient.from_pretrained(REPO_ROOT, mode="neural")
     assert repo_root_client.analyze("SELECT TOP 5 order_id FROM orders WITH (NOLOCK)")["predicted_dialect"] == "mssql"
 
-    # Verify from_hub() + CLI --hub using a mocked huggingface_hub module
+    # Verify from_hub() default repo_id + explicit --hub CLI using a mocked huggingface_hub module
     captured: dict[str, object] = {}
 
     def _fake_snapshot_download(**kwargs: object) -> str:
@@ -462,7 +476,196 @@ def test_huggingface_root_layout_from_hub_and_bundle(
     fake_hf.snapshot_download = _fake_snapshot_download  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hf)
 
-    hub_client = MicroSQLClient.from_hub("daoud88/MicroSQl-LLM", mode="hybrid")
-    assert captured["repo_id"] == "daoud88/MicroSQl-LLM"
+    hub_client = MicroSQLClient.from_hub(mode="hybrid")
+    assert captured["repo_id"] == "daoud88/MicroSQL-LLM"
     assert "FETCH FIRST 5 ROWS ONLY" in hub_client.generate("top 5 orders in 2025", dialect="oracle")["sql"].upper()
-    assert sdk_main(["--hub", "daoud88/MicroSQl-LLM", "--mode", "neural", "--json", "info"]) == 0
+    assert sdk_main(["--hub", "daoud88/MicroSQL-LLM", "--mode", "neural", "--json", "info"]) == 0
+
+
+def test_fix5_card_completeness_naming_and_rename_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import types
+
+    from scripts.export_microsql_llm import STANDALONE_README
+    from scripts.publish_to_huggingface import (
+        DEFAULT_HUB_URL,
+        DEFAULT_REPO_ID,
+        HF_MODEL_CARD,
+        HF_USAGE_GUIDE,
+        prepare_hf_bundle,
+        upload_to_hub,
+        verify_hf_bundle,
+    )
+
+    assert DEFAULT_REPO_ID == "daoud88/MicroSQL-LLM"
+    assert DEFAULT_HUB_URL == "https://huggingface.co/daoud88/MicroSQL-LLM"
+
+    # Required sections must appear in exact order after the overview table
+    ordered_markers = [
+        "## Model Overview & Architecture",
+        "| **Pure-NumPy CPU Latency** |",
+        "### Trained from Scratch",
+        "### Intended Use",
+        "### Out of Scope",
+        "### Training Hardware & Wall-Clock Time",
+        "## Repository File Manifest",
+    ]
+    positions = [HF_MODEL_CARD.find(m) for m in ordered_markers]
+    assert all(pos >= 0 for pos in positions), f"Missing section(s): {list(zip(ordered_markers, positions))}"
+    assert positions == sorted(positions), f"Sections out of order: {list(zip(ordered_markers, positions))}"
+
+    # Verify explicit required content in HF_MODEL_CARD
+    assert "no base model" in HF_MODEL_CARD.lower()
+    assert "no fine-tuned checkpoint" in HF_MODEL_CARD.lower()
+    assert "AMD Ryzen 7 5800H CPU (CPU-only PyTorch, ~29 GB RAM)" in HF_MODEL_CARD
+    assert "5,584.45s (~93.1 min)" in HF_MODEL_CARD
+    assert "1,987.42s" in HF_MODEL_CARD
+    assert "3,597.03s" in HF_MODEL_CARD
+    assert "MicroSQL-LM-4.0M-INT8-v2" in HF_MODEL_CARD
+    assert "url    = {https://huggingface.co/daoud88/MicroSQL-LLM}" in HF_MODEL_CARD
+    assert "never released" in HF_MODEL_CARD
+    assert "training_metrics.json" in HF_MODEL_CARD
+    assert "baseline_v1_4m_eval.json" in HF_MODEL_CARD
+
+    # Zero legacy lowercase-l typo across docs, SDK, Space, and both READMEs
+    root_readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    sdk_src = (REPO_ROOT / "micro_llm" / "sdk.py").read_text(encoding="utf-8")
+    space_readme = (REPO_ROOT / "deploy" / "hf_space" / "README.md").read_text(encoding="utf-8")
+    space_app = (REPO_ROOT / "deploy" / "hf_space" / "app.py").read_text(encoding="utf-8")
+    for label, text in (
+        ("HF_MODEL_CARD", HF_MODEL_CARD),
+        ("HF_USAGE_GUIDE", HF_USAGE_GUIDE),
+        ("README.md", root_readme),
+        ("STANDALONE_README", STANDALONE_README),
+        ("micro_llm/sdk.py", sdk_src),
+        ("deploy/hf_space/README.md", space_readme),
+        ("deploy/hf_space/app.py", space_app),
+    ):
+        assert "MicroSQl-LLM" not in text, f"Legacy typo 'MicroSQl-LLM' found in {label}"
+
+    # Both GitHub READMEs link the canonical Hub URL
+    assert DEFAULT_HUB_URL in root_readme
+    assert DEFAULT_HUB_URL in STANDALONE_README
+
+    # verify_hf_bundle passes cleanly (including 0 broken relative links in staged docs/)
+    staging = tmp_path / "hf_bundle_fix5"
+    prepare_hf_bundle(staging)
+    clean_report = verify_hf_bundle(staging)
+    assert clean_report["valid"] is True, clean_report["errors"]
+
+    # Rejects legacy typo in README.md or any other staged text file (e.g. docs/TRAINING_LOG_REPORT.md)
+    broken_card = HF_MODEL_CARD.replace("daoud88/MicroSQL-LLM", "daoud88/MicroSQl-LLM", 1)
+    (staging / "README.md").write_text(broken_card, encoding="utf-8")
+    bad_report = verify_hf_bundle(staging)
+    assert bad_report["valid"] is False
+    assert any("MicroSQl-LLM" in e for e in bad_report["errors"])
+
+    (staging / "README.md").write_text(HF_MODEL_CARD, encoding="utf-8")
+    report_doc = staging / "docs" / "TRAINING_LOG_REPORT.md"
+    orig_report_doc = report_doc.read_text(encoding="utf-8")
+    report_doc.write_text(orig_report_doc + "\n[broken](does_not_exist.json)\ndaoud88/MicroSQl-LLM\n", encoding="utf-8")
+    bad_doc_report = verify_hf_bundle(staging)
+    assert bad_doc_report["valid"] is False
+    assert any("TRAINING_LOG_REPORT.md" in e and "MicroSQl-LLM" in e for e in bad_doc_report["errors"])
+    assert any("broken relative link" in e for e in bad_doc_report["errors"])
+    report_doc.write_text(orig_report_doc, encoding="utf-8")
+
+    # Rejects Trained from Scratch placed BEFORE the overview table
+    swapped_card = HF_MODEL_CARD.replace(
+        "## Model Overview & Architecture\n\n| Property | Value |",
+        "## Model Overview & Architecture\n\n### Trained from Scratch\n\n| Property | Value |",
+        1,
+    )
+    (staging / "README.md").write_text(swapped_card, encoding="utf-8")
+    order_report = verify_hf_bundle(staging)
+    assert order_report["valid"] is False
+    assert any("out of required order" in e for e in order_report["errors"])
+    (staging / "README.md").write_text(HF_MODEL_CARD, encoding="utf-8")
+
+    # Mocked upload_to_hub --rename-from:
+    # (a) 404 before rename -> calls move_repo before upload
+    # (b) case-folded existing id -> calls move_repo before upload
+    # (c) already renamed -> skips move_repo idempotently
+    # (d) auth error (401) -> propagates instead of silently masking
+    class RepositoryNotFoundError(Exception):
+        pass
+
+    class _FakeResp:
+        def __init__(self, status_code: int) -> None:
+            self.status_code = status_code
+
+    class _AuthError(Exception):
+        def __init__(self) -> None:
+            super().__init__("401 Unauthorized")
+            self.response = _FakeResp(401)
+
+    class _FakeSibling:
+        def __init__(self, rfilename: str) -> None:
+            self.rfilename = rfilename
+
+    class _FakeInfo:
+        def __init__(self, repo_id: str) -> None:
+            self.id = repo_id
+            self.sha = "abc123"
+            self.siblings = [_FakeSibling("README.md")]
+
+    def _run_upload_scenario(pre_state: str) -> list[tuple[str, dict[str, object]]]:
+        events: list[tuple[str, dict[str, object]]] = []
+        moved = {"done": False}
+
+        class _FakeHfApi:
+            def __init__(self, token: str | None = None) -> None:
+                events.append(("init", {"token": token}))
+
+            def move_repo(self, *, from_id: str, to_id: str, repo_type: str = "model") -> None:
+                moved["done"] = True
+                events.append(("move_repo", {"from_id": from_id, "to_id": to_id, "repo_type": repo_type}))
+
+            def create_repo(self, *, repo_id: str, repo_type: str = "model", exist_ok: bool = True) -> None:
+                events.append(("create_repo", {"repo_id": repo_id, "repo_type": repo_type, "exist_ok": exist_ok}))
+
+            def upload_folder(self, **kwargs: object) -> None:
+                events.append(("upload_folder", dict(kwargs)))
+
+            def model_info(self, *, repo_id: str) -> _FakeInfo:
+                events.append(("model_info", {"repo_id": repo_id}))
+                if not moved["done"]:
+                    if pre_state == "404":
+                        raise RepositoryNotFoundError("not found")
+                    if pre_state == "case_folded":
+                        return _FakeInfo("daoud88/MicroSQl-LLM")
+                    if pre_state == "auth_error":
+                        raise _AuthError()
+                return _FakeInfo(repo_id)
+
+        fake_hf = types.ModuleType("huggingface_hub")
+        fake_hf.HfApi = _FakeHfApi  # type: ignore[attr-defined]
+        fake_hf.get_token = lambda: None  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hf)
+
+        rc = upload_to_hub(
+            "daoud88/MicroSQL-LLM",
+            staging,
+            token="hf_dummy",
+            rename_from="daoud88/MicroSQl-LLM",
+        )
+        assert rc == 0
+        return events
+
+    events_404 = _run_upload_scenario("404")
+    assert [n for n, _ in events_404] == ["init", "model_info", "move_repo", "create_repo", "upload_folder", "model_info"]
+    assert events_404[2][1] == {
+        "from_id": "daoud88/MicroSQl-LLM",
+        "to_id": "daoud88/MicroSQL-LLM",
+        "repo_type": "model",
+    }
+
+    events_folded = _run_upload_scenario("case_folded")
+    assert [n for n, _ in events_folded] == ["init", "model_info", "move_repo", "create_repo", "upload_folder", "model_info"]
+
+    events_retry = _run_upload_scenario("already_renamed")
+    assert [n for n, _ in events_retry] == ["init", "model_info", "create_repo", "upload_folder", "model_info"]
+
+    with pytest.raises(_AuthError):
+        _run_upload_scenario("auth_error")

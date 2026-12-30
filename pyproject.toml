@@ -15,7 +15,7 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+    "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",
     "Topic :: Database",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
@@ -51,6 +51,7 @@ dev = [
 Homepage = "https://github.com/daoudz/SQL-Studio"
 Repository = "https://github.com/daoudz/SQL-Studio"
 "Companion Model" = "https://github.com/daoudz/MicroSQL-LLM"
+"Hugging Face" = "https://huggingface.co/daoud88/MicroSQL-LLM"
 
 [tool.setuptools.packages.find]
 include = ["app*", "agent*", "db_connectors*", "micro_llm*", "sql_engine*"]

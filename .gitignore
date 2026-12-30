@@ -32,5 +32,9 @@ data/hf_cache/*.jsonl
 !data/hf_cache/dataset_manifest.json
 !data/hf_cache/frozen_eval.json
 
+# Large cached execution evaluation benchmarks & extracted SQLite databases
+# Re-download anytime via: python -m micro_llm.execution_eval
+data/eval_cache/
+
 # Standalone MicroSQL-LLM sub-project checkout (published to separate repo)
 /MicroSQL-LLM/

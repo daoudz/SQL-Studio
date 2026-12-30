@@ -58,6 +58,76 @@
   "final_val_validity_f1": 1.0,
   "fp32_vs_int8_cosine_similarity": 0.99988,
   "fp32_vs_int8_top1_match": true,
+  "metric_definitions": {
+    "Parses & Matches Schema (not execution accuracy)": {
+      "legacy_key": "generate_ast_schema_pass_rate",
+      "definition": "Checks only whether the generated output parses, passes the schema validator, and names a table that exists in the provided schema. Does not verify semantic correctness or execution equivalence."
+    },
+    "Basic Parses & Matches Schema (not execution accuracy)": {
+      "legacy_key": "generate_basic_sql_pass_rate",
+      "definition": "Same check as 'Parses & Matches Schema (not execution accuracy)' restricted to frozen_eval samples with complexity == 'basic' ('basic SQL')."
+    },
+    "Valid-execution rate": {
+      "definition": "Fraction of deduplicated benchmark queries whose generated SQL ran without error against the shipped SQLite file."
+    },
+    "Execution match": {
+      "definition": "Fraction of deduplicated benchmark queries whose predicted and gold result sets are equal as multisets, compared order-sensitively only when the gold query has a top-level ORDER BY."
+    }
+  },
+  "classification_majority_class_floor": {
+    "eval_set": "data/hf_cache/frozen_eval.json (1,500 classify/validate samples: 500 raw_dialect_issue + 500 raw_validity + 500 conditioned_validate)",
+    "note": "Raw-SQL dialect (5-way classification) and anti-pattern (10-label detection) scores reflect keyword-separable classification over held-out samples, not SQL generation quality.",
+    "raw_dialect_accuracy_majority_floor": 0.2,
+    "raw_issue_f1_majority_floor": 0.0,
+    "raw_issue_negative_label_rate": 0.918,
+    "validity_accuracy_majority_floor": 0.5,
+    "validity_macro_f1_majority_floor": 0.3333
+  },
+  "execution_benchmark": {
+    "model_name": "MicroSQL-LM-4.0M-INT8-v2",
+    "mode": "neural",
+    "decoding": "greedy (temperature=0.0, max_new_tokens=96)",
+    "manifest_dedupe_reference": "data/hf_cache/dataset_manifest.json",
+    "spider_dev_excluded_reason": "data/hf_cache/dataset_manifest.json includes richardr1126/spider-context-validation (1,034 rows = Spider 1.0 dev split reformatted), so Spider dev is training data and excluded to avoid contamination.",
+    "datasets": [
+      {
+        "dataset": "birdsql/bird_mini_dev",
+        "source_relation": "BIRD dev split (disjoint from xu3kev/BIRD-SQL-data-train in training)",
+        "n_before_dedupe": 500,
+        "dropped_by_sql_hash": 0,
+        "dropped_by_question_hash": 0,
+        "total_dropped": 0,
+        "n_after_dedupe": 500,
+        "valid_execution_count": 49,
+        "valid_execution_rate": 0.098,
+        "execution_match_count": 0,
+        "execution_match_rate": 0.0,
+        "ordered_gold_count": 169,
+        "ordered_match_count": 0,
+        "unordered_gold_count": 331,
+        "unordered_match_count": 0,
+        "command": "python -m micro_llm.execution_eval --dataset birdsql/bird_mini_dev --model-dir models --limit 500"
+      },
+      {
+        "dataset": "KaggleDBQA",
+        "source_relation": "Unseen benchmark source (never trained on)",
+        "n_before_dedupe": 185,
+        "dropped_by_sql_hash": 0,
+        "dropped_by_question_hash": 0,
+        "total_dropped": 0,
+        "n_after_dedupe": 185,
+        "valid_execution_count": 25,
+        "valid_execution_rate": 0.1351,
+        "execution_match_count": 0,
+        "execution_match_rate": 0.0,
+        "ordered_gold_count": 87,
+        "ordered_match_count": 0,
+        "unordered_gold_count": 98,
+        "unordered_match_count": 0,
+        "command": "python -m micro_llm.execution_eval --dataset kaggledbqa --model-dir models"
+      }
+    ]
+  },
   "heldout_benchmark": {
     "model_name": "MicroSQL-LM-4.0M-INT8-v2",
     "parameters": 4005136,
@@ -67,6 +137,8 @@
     "generate_completion_loss": 0.5274,
     "generate_completion_perplexity": 1.694,
     "generate_completion_token_accuracy": 0.8737,
+    "Parses & Matches Schema (not execution accuracy)": 0.9133,
+    "Basic Parses & Matches Schema (not execution accuracy)": 0.949,
     "generate_ast_schema_pass_rate": 0.9133,
     "generate_basic_sql_pass_rate": 0.949,
     "raw_dialect_accuracy": 1.0,
@@ -88,6 +160,8 @@
     "generate_completion_loss": 12.4671,
     "generate_completion_perplexity": 259657.898,
     "generate_completion_token_accuracy": 0.0603,
+    "Parses & Matches Schema (not execution accuracy)": 0.0,
+    "Basic Parses & Matches Schema (not execution accuracy)": 0.0,
     "generate_ast_schema_pass_rate": 0.0,
     "generate_basic_sql_pass_rate": 0.0,
     "raw_dialect_accuracy": 1.0,
@@ -109,6 +183,8 @@
     "generate_completion_loss": 0.6996,
     "generate_completion_perplexity": 2.013,
     "generate_completion_token_accuracy": 0.8424,
+    "Parses & Matches Schema (not execution accuracy)": 0.9,
+    "Basic Parses & Matches Schema (not execution accuracy)": 0.9541,
     "generate_ast_schema_pass_rate": 0.9,
     "generate_basic_sql_pass_rate": 0.9541,
     "raw_dialect_accuracy": 1.0,
@@ -375,6 +451,9 @@
   "heldout_comparison": {
     "baseline_generate_completion_ppl": 259657.898,
     "retrained_generate_completion_ppl": 1.694,
+    "baseline_parses_matches_schema": 0.0,
+    "retrained_parses_matches_schema": 0.9133,
+    "parses_matches_schema_delta_pp": 91.33,
     "baseline_generate_ast_schema_pass_rate": 0.0,
     "retrained_generate_ast_schema_pass_rate": 0.9133,
     "ast_schema_pass_rate_delta_pp": 91.33,
@@ -396,6 +475,12 @@
     "v1_generate_completion_token_accuracy": 0.8424,
     "v2_generate_completion_token_accuracy": 0.8737,
     "token_accuracy_delta_pp": 3.13,
+    "v1_parses_matches_schema": 0.9,
+    "v2_parses_matches_schema": 0.9133,
+    "parses_matches_schema_delta_pp": 1.33,
+    "v1_basic_parses_matches_schema": 0.9541,
+    "v2_basic_parses_matches_schema": 0.949,
+    "basic_parses_matches_schema_delta_pp": -0.51,
     "v1_generate_ast_schema_pass_rate": 0.9,
     "v2_generate_ast_schema_pass_rate": 0.9133,
     "ast_schema_pass_rate_delta_pp": 1.33,
@@ -421,6 +506,8 @@
       "quantized_disk_bytes": 851750,
       "generate_completion_perplexity": 259657.898,
       "generate_completion_token_accuracy": 0.0603,
+      "Parses & Matches Schema (not execution accuracy)": 0.0,
+      "Basic Parses & Matches Schema (not execution accuracy)": 0.0,
       "generate_ast_schema_pass_rate": 0.0,
       "generate_basic_sql_pass_rate": 0.0,
       "raw_dialect_accuracy": 1.0,
@@ -435,6 +522,8 @@
       "quantized_disk_bytes": 3786255,
       "generate_completion_perplexity": 2.013,
       "generate_completion_token_accuracy": 0.8424,
+      "Parses & Matches Schema (not execution accuracy)": 0.9,
+      "Basic Parses & Matches Schema (not execution accuracy)": 0.9541,
       "generate_ast_schema_pass_rate": 0.9,
       "generate_basic_sql_pass_rate": 0.9541,
       "raw_dialect_accuracy": 1.0,
@@ -449,6 +538,8 @@
       "quantized_disk_bytes": 3782960,
       "generate_completion_perplexity": 1.694,
       "generate_completion_token_accuracy": 0.8737,
+      "Parses & Matches Schema (not execution accuracy)": 0.9133,
+      "Basic Parses & Matches Schema (not execution accuracy)": 0.949,
       "generate_ast_schema_pass_rate": 0.9133,
       "generate_basic_sql_pass_rate": 0.949,
       "raw_dialect_accuracy": 1.0,

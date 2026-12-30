@@ -68,7 +68,7 @@ class MicroSQLClient:
     @classmethod
     def from_hub(
         cls,
-        repo_id: str = "daoud88/MicroSQl-LLM",
+        repo_id: str = "daoud88/MicroSQL-LLM",
         mode: str = "hybrid",
         revision: str | None = None,
         cache_dir: str | Path | None = None,
@@ -356,7 +356,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         description="Standalone Pure-NumPy CLI for MicroSQL-LM (generate, understand, review, optimize, translate, validate, analyze).",
     )
     parser.add_argument("--model-dir", default=str(DEFAULT_MODEL_DIR), help="Path to models/ directory")
-    parser.add_argument("--hub", default=None, help="Hugging Face Hub repo ID (e.g. daoud88/MicroSQl-LLM)")
+    parser.add_argument("--hub", default=None, help="Hugging Face Hub repo ID (e.g. daoud88/MicroSQL-LLM)")
     parser.add_argument("--mode", choices=["hybrid", "neural"], default="hybrid", help="Inference mode (hybrid or pure neural)")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured JSON output")
 

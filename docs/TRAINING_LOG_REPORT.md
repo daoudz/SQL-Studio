@@ -1,7 +1,9 @@
 # MicroSQL-LM Comprehensive Training Log & Benchmark Report
 
-**Model**: `MicroSQL-LM-4.0M-INT8-v2`  
+**Model Checkpoint**: `MicroSQL-LM-4.0M-INT8-v2` *(Repository: `MicroSQL-LLM` — [`daoud88/MicroSQL-LLM`](https://huggingface.co/daoud88/MicroSQL-LLM) on Hugging Face Hub, [`daoudz/MicroSQL-LLM`](https://github.com/daoudz/MicroSQL-LLM) on GitHub; the checkpoint name `MicroSQL-LM-4.0M-INT8-v2` is preserved unchanged in GGUF metadata and citations)*  
 **Architecture**: Llama-style Decoder-Only Micro-Transformer (`RMSNorm` + `RoPE` + Grouped-Query Attention `8Q/2KV` + `SwiGLU` + Tied Embeddings + 3 Multi-Task SQL Heads)  
+**Training Origin**: Trained from scratch (no base model and no fine-tuned checkpoint behind it)  
+**Training Hardware & Time**: `AMD Ryzen 7 5800H CPU (CPU-only PyTorch, ~29 GB RAM)` — `5,584.45s (~93.1 min)` across 4 cycles / 14 epochs (`1,987.42s` Cycle 1 + `3,597.03s` Cycles 2–4)  
 **Target Dialects**: Oracle, Teradata, Microsoft SQL Server (MSSQL / T-SQL), MySQL, SQLite  
 **Report Basis**: Verified exclusively against on-disk artifacts: [`models/baseline_eval.json`](../models/baseline_eval.json), [`models/baseline_v1_4m_eval.json`](../models/baseline_v1_4m_eval.json), [`models/training_metrics.json`](../models/training_metrics.json), [`models/config.json`](../models/config.json), and [`data/hf_cache/dataset_manifest.json`](../data/hf_cache/dataset_manifest.json).
 
@@ -9,24 +11,39 @@
 
 ## 1. Executive Summary
 
-`MicroSQL-LM-4.0M-INT8-v2` is a **4,005,136-parameter** (`4.01M`) domain-specialized SQL language model trained end-to-end on **7 public Hugging Face SQL repositories** (`276,346` raw rows filtered and deduplicated to `180,233` unique AST-validated queries with verified zero leakage) across **4 training cycles** (`14` cumulative epochs, `115,000` cumulative training samples). Exported as a per-channel symmetric INT8 compressed `.npz` artifact, the full model occupies **3,782,960 bytes (3.61 MB)** on disk (`4.23x` compression vs. FP32) and runs in **pure NumPy on CPU** with zero PyTorch dependency at inference time.
+`MicroSQL-LM-4.0M-INT8-v2` is a **4,005,136-parameter** (`4.01M`) domain-specialized SQL language model **trained from scratch** (no base model and no third-party fine-tuned checkpoint behind it) on **7 public Hugging Face SQL repositories** (`276,346` raw rows filtered and deduplicated to `180,233` unique AST-validated queries with verified zero leakage) across **4 training cycles** (`14` cumulative epochs, `115,000` cumulative training samples, `5,584.45s (~93.1 min)` on an `AMD Ryzen 7 5800H CPU (CPU-only PyTorch, ~29 GB RAM)`). Exported as a per-channel symmetric INT8 compressed `.npz` artifact, the full model occupies **3,782,960 bytes (3.61 MB)** on disk (`4.23x` compression vs. FP32) and runs in **pure NumPy on CPU** with zero PyTorch dependency at inference time.
 
 Evaluated on the exact same frozen held-out benchmark ([`data/hf_cache/frozen_eval.json`](../data/hf_cache/frozen_eval.json): `300` unseen generation prompts + `1,500` unseen classification/validation queries) across all three model generations:
 
-| Stage / Model | Parameters | INT8 Disk Size | Gen Comp. Loss | Gen Comp. PPL | Gen Token Acc | AST+Schema Pass | Basic SQL Pass | Raw Dialect Acc | Raw Issue F1 | Validity Acc | Validity F1 | CPU Analyze | CPU Generate |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Stage 1: `MicroSQL-LM-0.87M-INT8`** (`models/baseline_eval.json`) | 871,439 | 851,750 B (0.81 MB) | 12.4671 | 259,657.898 | 6.03% | 0.00% | 0.00% | 100.00% | 100.00% | N/A | N/A | 4.39 ms | 27.68 ms |
-| **Stage 2: `MicroSQL-LM-4.0M-INT8` (v1)** (`models/baseline_v1_4m_eval.json`) | 4,005,136 | 3,786,255 B (3.61 MB) | 0.6996 | 2.013 | 84.24% | 90.00% | 95.41% | 100.00% | 100.00% | 98.70% | 98.70% | 7.91 ms | 166.07 ms |
-| **Stage 3: `MicroSQL-LM-4.0M-INT8-v2` (Final)** (`models/training_metrics.json`) | 4,005,136 | 3,782,960 B (3.61 MB) | **0.5274** | **1.694** | **87.37%** | **91.33%** | 94.90% | **100.00%** | **100.00%** | **99.50%** | **99.50%** | 8.06 ms | **162.60 ms** |
-| **Delta: `v1 -> v2`** | 0 | -3,295 B | **-0.1722 (-24.6%)** | **-0.319** | **+3.13 pp** | **+1.33 pp** | -0.51 pp | 0.00 pp | 0.00 pp | **+0.80 pp** | **+0.80 pp** | +0.15 ms | **-3.47 ms** |
-| **Delta: `0.87M -> v2`** | +3,133,697 | +2,931,210 B | **-11.9397** | **-259,656.204** | **+81.34 pp** | **+91.33 pp** | **+94.90 pp** | 0.00 pp | 0.00 pp | +99.50 pp (new) | +99.50 pp (new) | +3.67 ms | +134.92 ms |
+| Stage / Model | Parameters | INT8 Disk Size | Gen Comp. Loss | Gen Comp. PPL | Gen Token Acc | Parses & Matches Schema (not execution accuracy) | Basic Parses & Matches Schema (not execution accuracy) | CPU Analyze | CPU Generate |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Stage 1: `MicroSQL-LM-0.87M-INT8`** (`models/baseline_eval.json`) | 871,439 | 851,750 B (0.81 MB) | 12.4671 | 259,657.898 | 6.03% | 0.00% | 0.00% | 4.39 ms | 27.68 ms |
+| **Stage 2: `MicroSQL-LM-4.0M-INT8` (v1)** (`models/baseline_v1_4m_eval.json`) | 4,005,136 | 3,786,255 B (3.61 MB) | 0.6996 | 2.013 | 84.24% | 90.00% | 95.41% | 7.91 ms | 166.07 ms |
+| **Stage 3: `MicroSQL-LM-4.0M-INT8-v2` (Final)** (`models/training_metrics.json`) | 4,005,136 | 3,782,960 B (3.61 MB) | **0.5274** | **1.694** | **87.37%** | **91.33%** | 94.90% | 8.06 ms | **162.60 ms** |
+| **Delta: `v1 -> v2`** | 0 | -3,295 B | **-0.1722 (-24.6%)** | **-0.319** | **+3.13 pp** | **+1.33 pp** | -0.51 pp | +0.15 ms | **-3.47 ms** |
+| **Delta: `0.87M -> v2`** | +3,133,697 | +2,931,210 B | **-11.9397** | **-259,656.204** | **+81.34 pp** | **+91.33 pp** | **+94.90 pp** | +3.67 ms | +134.92 ms** |
+
+*Checkpoint release note: `MicroSQL-LM-4.0M-INT8` (`v1`) was an intermediate checkpoint that was never released; its metrics are kept in [`models/training_metrics.json`](../models/training_metrics.json) and [`models/baseline_v1_4m_eval.json`](../models/baseline_v1_4m_eval.json).*
+
+*Definition: **Parses & Matches Schema (not execution accuracy)** checks only whether the output parses, passes the schema validator, and names a table that exists in the provided schema — it does not verify semantic correctness or execution equivalence. **Basic Parses & Matches Schema (not execution accuracy)** uses the same check restricted to `complexity == "basic"` (`basic SQL`).*
+
+### Auxiliary Classification & Validation Heads (`1,500` Held-Out Samples)
+
+The two `100.00%` scores below measure **5-way dialect classification** and **10-label anti-pattern detection** over the `1,500`-sample held-out classification/validation set (`500` raw-SQL dialect/anti-pattern samples + `1,000` validity samples) — keyword-separable classification tasks, not SQL generation quality (the `0.87M` baseline also hits `100.00%` on both despite `0.00%` generation pass rate):
+
+| Model / Baseline | Raw-SQL Dialect Acc (5-way) | Raw-SQL Anti-Pattern Micro-F1 (10 labels) | SQL Validity Acc | SQL Validity Macro-F1 |
+| :--- | ---: | ---: | ---: | ---: |
+| *Majority-Class Baseline (Floor)* | *20.00%* | *0.00% F1* *(91.80% neg-class label acc)* | *50.00%* | *33.33%* |
+| **Stage 1: `MicroSQL-LM-0.87M-INT8`** | 100.00% | 100.00% | N/A | N/A |
+| **Stage 2: `MicroSQL-LM-4.0M-INT8` (v1)** | 100.00% | 100.00% | 98.70% | 98.70% |
+| **Stage 3: `MicroSQL-LM-4.0M-INT8-v2` (Final)** | **100.00%** | **100.00%** | **99.50%** | **99.50%** |
 
 ### Key Highlights (`v1 -> v2`)
 - **24.6% lower completion loss** (`0.6996 -> 0.5274`) and **-0.319 lower completion perplexity** (`2.013 -> 1.694`) on identical frozen held-out queries.
 - **+3.13 percentage points** next-token accuracy on held-out SQL generation completions (`84.24% -> 87.37%`).
-- **+1.33 percentage points** overall AST + schema pass rate (`90.00% -> 91.33%`), driven by stronger performance on complex multi-clause queries (`JOIN`, `GROUP BY`, subqueries, window functions) introduced from Spider, BIRD, and DuckDB corpora, with only a slight `-0.51 pp` tradeoff on simple single-table queries (`95.41% -> 94.90%`).
-- **+0.80 percentage points** SQL validity detection (`98.70% -> 99.50%` accuracy and macro-F1; raw SQL validity `98.20% -> 99.40%`, schema-conditioned validity `99.20% -> 99.60%`).
-- **100.00% preserved** on both raw-SQL dialect classification (5 dialects, no control-tag hints) and multi-label anti-pattern detection (10 enterprise SQL risk rules).
+- **+1.33 percentage points** on **Parses & Matches Schema (not execution accuracy)** (`90.00% -> 91.33%`), driven by stronger structural adherence on complex multi-clause queries (`JOIN`, `GROUP BY`, subqueries, window functions) introduced from Spider, BIRD, and DuckDB corpora, with a `-0.51 pp` tradeoff on **Basic Parses & Matches Schema (not execution accuracy)** (`95.41% -> 94.90%`). See **Section 6.2** for real SQLite execution accuracy (`0.00%` execution match in pure-neural mode on `birdsql/bird_mini_dev` and `KaggleDBQA`).
+- **+0.80 percentage points** SQL validity detection (`98.70% -> 99.50%` accuracy and macro-F1 vs. `50.00% / 33.33%` majority-class floor; raw SQL validity `98.20% -> 99.40%`, schema-conditioned validity `99.20% -> 99.60%`).
+- **100.00%** on 5-way raw-SQL dialect classification (vs. `20.00%` majority-class floor) and 10-label anti-pattern detection (vs. `0.00%` micro-F1 / `91.80%` negative-class label accuracy floor) over the `1,500`-sample held-out classification/validation set — reflecting strong keyword separability of those classification tasks, not SQL generation quality.
 - **Near-lossless INT8 quantization**: `0.99988` FP32-vs-INT8 final-logit cosine similarity (up from `0.99982` in v1) and `100%` top-1 token agreement (`fp32_vs_int8_top1_match = true`).
 
 ---
@@ -126,7 +143,8 @@ Because [`data/hf_cache/frozen_eval.json`](../data/hf_cache/frozen_eval.json) (`
 
 Implemented in [`micro_llm/train.py`](../micro_llm/train.py) (`train_micro_sql_llm` for Cycle 1; `train_multicycle_micro_sql_llm` for Cycles 2–4):
 
-### 4.1 Optimization & Multi-Task Loss Objective
+### 4.1 Hardware, Optimization & Multi-Task Loss Objective
+- **Hardware & Wall-Clock Time**: `AMD Ryzen 7 5800H CPU (CPU-only PyTorch, ~29 GB RAM)` — **`5,584.45s (~93.1 min)`** total across 4 cycles / 14 epochs (`1,987.42s` Cycle 1 + `3,597.03s` Cycles 2–4, including validation and final INT8 export/benchmarking).
 - **Optimizer**: `AdamW` (`betas = (0.9, 0.95)`, `weight_decay = 0.01`, gradient norm clipping `1.0`).
 - **Batching**: Dynamic length-bucketed batching (`_make_bucketed_batches` with mild length jitter `±6` tokens, padded to multiples of 8) to eliminate CPU padding waste. Batch size `32` (Cycle 1) and `64` (Cycles 2–4).
 - **Learning Rate Schedule**: Linear warmup (`8%` of cycle steps in Cycles 2–3; `10%` in Cycle 4) followed by cosine annealing decay down to `lr_min`.
@@ -186,27 +204,53 @@ Source: [`models/training_metrics.json`](../models/training_metrics.json) (`88,0
 
 ---
 
-## 6. Detailed Frozen Held-Out Benchmark Breakdown
+## 6. Detailed Held-Out & Execution Benchmark Breakdown
+
+### 6.1 Frozen Held-Out Benchmark (`data/hf_cache/frozen_eval.json`)
 
 Evaluated with the quantized pure-NumPy INT8 engine (`MicroSQLInferenceEngine`) on `data/hf_cache/frozen_eval.json` (`300` unseen generation queries + `1,500` unseen classification/validation queries):
 
-| Held-Out Metric | `0.87M` Baseline | `4.0M` v1 | `4.0M` v2 (Final) | `v1 -> v2` Change |
-| :--- | ---: | ---: | ---: | ---: |
-| `generate_eval_count` | 300 | 300 | 300 | Same frozen set |
-| `classify_validate_eval_count` | 1,500 | 1,500 | 1,500 | Same frozen set |
-| `generate_completion_loss` | 12.4671 | 0.6996 | **0.5274** | **-0.1722 (-24.6%)** |
-| `generate_completion_perplexity` | 259,657.898 | 2.013 | **1.694** | **-0.319** |
-| `generate_completion_token_accuracy` | 0.0603 (6.03%) | 0.8424 (84.24%) | **0.8737 (87.37%)** | **+3.13 pp** |
-| `generate_ast_schema_pass_rate` | 0.0000 (0.00%) | 0.9000 (90.00%) | **0.9133 (91.33%)** | **+1.33 pp** |
-| `generate_basic_sql_pass_rate` | 0.0000 (0.00%) | **0.9541 (95.41%)** | 0.9490 (94.90%) | -0.51 pp |
-| `raw_dialect_accuracy` (5 dialects, no tags) | 1.0000 | 1.0000 | **1.0000** | 0.00 pp |
-| `raw_issue_f1` (10 enterprise anti-patterns) | 1.0000 | 1.0000 | **1.0000** | 0.00 pp |
-| `validity_accuracy` (overall) | `null` | 0.9870 (98.70%) | **0.9950 (99.50%)** | **+0.80 pp** |
-| `validity_f1` (overall macro-F1) | `null` | 0.9870 (98.70%) | **0.9950 (99.50%)** | **+0.80 pp** |
-| `raw_validity_accuracy` (SQL only) | `null` | 0.9820 (98.20%) | **0.9940 (99.40%)** | **+1.20 pp** |
-| `conditioned_validate_accuracy` (dialect+schema) | `null` | 0.9920 (99.20%) | **0.9960 (99.60%)** | **+0.40 pp** |
-| `avg_analyze_latency_ms` (pure-NumPy CPU) | 4.39 ms | 7.91 ms | 8.06 ms | +0.15 ms |
-| `avg_generate_latency_ms` (pure-NumPy CPU) | 27.68 ms | 166.07 ms | **162.60 ms** | **-3.47 ms** |
+| Held-Out Metric | Majority-Class Floor | `0.87M` Baseline | `4.0M` v1 | `4.0M` v2 (Final) | `v1 -> v2` Change |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `generate_eval_count` | — | 300 | 300 | 300 | Same frozen set |
+| `classify_validate_eval_count` | — | 1,500 | 1,500 | 1,500 | Same frozen set |
+| `generate_completion_loss` | — | 12.4671 | 0.6996 | **0.5274** | **-0.1722 (-24.6%)** |
+| `generate_completion_perplexity` | — | 259,657.898 | 2.013 | **1.694** | **-0.319** |
+| `generate_completion_token_accuracy` | — | 0.0603 (6.03%) | 0.8424 (84.24%) | **0.8737 (87.37%)** | **+3.13 pp** |
+| **Parses & Matches Schema (not execution accuracy)** *(legacy key: `generate_ast_schema_pass_rate`)* | — | 0.0000 (0.00%) | 0.9000 (90.00%) | **0.9133 (91.33%)** | **+1.33 pp** |
+| **Basic Parses & Matches Schema (not execution accuracy)** *(legacy key: `generate_basic_sql_pass_rate`)* | — | 0.0000 (0.00%) | **0.9541 (95.41%)** | 0.9490 (94.90%) | -0.51 pp |
+| `raw_dialect_accuracy` *(5-way classification, 500 of 1,500 samples)* | *0.2000 (20.00%)* | 1.0000 | 1.0000 | **1.0000** | 0.00 pp |
+| `raw_issue_f1` *(10-label detection micro-F1, 500 of 1,500 samples)* | *0.0000 F1 (91.80% neg acc)* | 1.0000 | 1.0000 | **1.0000** | 0.00 pp |
+| `validity_accuracy` *(binary, 1,000 of 1,500 samples)* | *0.5000 (50.00%)* | `null` | 0.9870 (98.70%) | **0.9950 (99.50%)** | **+0.80 pp** |
+| `validity_f1` *(binary macro-F1, 1,000 of 1,500 samples)* | *0.3333 (33.33%)* | `null` | 0.9870 (98.70%) | **0.9950 (99.50%)** | **+0.80 pp** |
+| `raw_validity_accuracy` (SQL only, 500 samples) | *0.5000 (50.00%)* | `null` | 0.9820 (98.20%) | **0.9940 (99.40%)** | **+1.20 pp** |
+| `conditioned_validate_accuracy` (dialect+schema, 500 samples) | *0.5000 (50.00%)* | `null` | 0.9920 (99.20%) | **0.9960 (99.60%)** | **+0.40 pp** |
+| `avg_analyze_latency_ms` (pure-NumPy CPU) | — | 4.39 ms | 7.91 ms | 8.06 ms | +0.15 ms |
+| `avg_generate_latency_ms` (pure-NumPy CPU) | — | 27.68 ms | 166.07 ms | **162.60 ms** | **-3.47 ms** |
+
+*Definition: **Parses & Matches Schema (not execution accuracy)** checks only whether the output parses, passes the schema validator, and names a table that exists in the provided schema — not semantic correctness or execution equivalence. **Basic Parses & Matches Schema (not execution accuracy)** uses the same check restricted to `complexity == "basic"` (`basic SQL`). The two `100.00%` scores (`raw_dialect_accuracy` and `raw_issue_f1`) reflect 5-way dialect classification and 10-label anti-pattern detection over `1,500` held-out classification/validation samples (where syntax markers are keyword-separable), not SQL generation quality.*
+
+### 6.2 Real SQLite Execution Accuracy (`micro_llm/execution_eval.py`)
+
+To measure true end-to-end Text-to-SQL execution accuracy rather than structural parsing alone, [`micro_llm/execution_eval.py`](../micro_llm/execution_eval.py) generates SQL in pure-neural mode (`MicroSQLInferenceEngine`, greedy `temperature=0.0`, `max_new_tokens=96`), executes it read-only against shipped SQLite databases with timeout protection, and compares result sets against gold SQL:
+
+- **Valid-execution rate**: fraction of evaluated queries whose generated SQL ran without error against the shipped SQLite file.
+- **Execution match**: fraction of evaluated queries whose predicted and gold result sets are equal as multisets, compared order-sensitively only when the gold query has a top-level `ORDER BY`.
+
+**Contamination Exclusion (Why Spider 1.0 dev is NOT used):** [`data/hf_cache/dataset_manifest.json`](../data/hf_cache/dataset_manifest.json) lists `richardr1126/spider-context-validation` at `1,034` rows, which is Spider 1.0's dev split (`1,034` questions) reformatted. Spider dev is therefore training data here; scoring on it would be contaminated, and `micro_llm/execution_eval.py` explicitly rejects Spider dev.
+
+Instead, we evaluate on:
+1. `birdsql/bird_mini_dev` — `500` SQLite questions from BIRD's dev split, disjoint from `xu3kev/BIRD-SQL-data-train`.
+2. `KaggleDBQA` — `185` real-world Kaggle SQLite test questions from a source never seen during training (genuine zero-shot generalization).
+
+Before scoring, both datasets were deduplicated against `data/hf_cache/dataset_manifest.json` (and all 12 indexed split/raw sources: `216,681` unique normalized SQL hashes and `223,820` unique normalized question hashes) by normalized SQL hash and normalized question hash — **`0` rows dropped on both**.
+
+| Dataset | Source Relation | Dropped vs. Manifest | N (after dedupe) | Valid-Execution Rate | Execution Match | Dominant Error Modes |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- |
+| `birdsql/bird_mini_dev` | BIRD dev (disjoint from BIRD train) | 0 (`sql=0`, `q=0`) | 500 | **9.80%** (`49/500`) | **0.00%** (`0/500`; ordered `0/169`, multiset `0/331`) | `no_such_column` (192), `syntax_error` (140), `no_such_table` (58), other `OperationalError` (53) |
+| `KaggleDBQA` | Unseen source (never trained on) | 0 (`sql=0`, `q=0`) | 185 | **13.51%** (`25/185`) | **0.00%** (`0/185`; ordered `0/87`, multiset `0/98`) | `syntax_error` (58), `no_such_column` (46), `no_such_table` (39), other `OperationalError` (12) |
+
+This gap between **91.33% Parses & Matches Schema (not execution accuracy)** on synthetic/clean held-out prompts and **9.80%–13.51% valid-execution / 0.00% execution match** on real multi-table SQLite benchmarks (`birdsql/bird_mini_dev` and `KaggleDBQA`) demonstrates honestly what a `4.0M`-parameter, `256`-token causal model can and cannot do: it learns dialect syntax idioms and keyword-separable classification/validation reliably, but pure-neural execution-accurate Text-to-SQL on complex real-world schemas requires significantly larger capacity, longer context, and/or execution-guided verification.
 
 ---
 
@@ -249,7 +293,7 @@ ORDER BY total_amount DESC
 
 1. **4.0M Parameter Capacity & Schema-Prior Hallucination in Pure-Neural Mode**: With only `4.0M` parameters (`d_model=256`, `6` layers), the standalone causal decoder (`mode="neural"` or direct GGUF execution) reliably learns dialect idioms (`FETCH FIRST`, `TOP (N)`, `TOP N`, `LIMIT`, `DATE '...'`) and syntax, but on terse or multi-table prompts it can substitute common column names from its pretraining prior (e.g., `department_id` when the schema uses `dept_id`) or emit common training predicates (e.g., `order_date >= '2024-01-01'`). **Recommendation**: Use `mode="hybrid"` (`MicroSQLClient` / `MicroSQLLLMService` / `/v1` HTTP bridge) for production Text-to-SQL so the deterministic AST validator and schema grounding layer verify every table, column, literal, and row limit.
 2. **256-Token Context Window (`max_seq_len = 256`)**: Prompt + compact schema hint + generated SQL must fit inside `256` tokens. Very large enterprise schemas (dozens of tables or wide column lists) should be pruned to the top 2–4 relevant tables before formatting `<|schema|>` (handled automatically by `_compact_schema_hint` in `micro_llm/service.py`).
-3. **Basic vs. Complex SQL Tradeoff**: Adding BIRD, Spider, and DuckDB multi-clause queries improved overall held-out AST+schema pass rate (`90.00% -> 91.33%`, `+1.33 pp`), completion token accuracy (`84.24% -> 87.37%`, `+3.13 pp`), and perplexity (`2.013 -> 1.694`), with a minor `-0.51 pp` dip on the `generate_basic_sql_pass_rate` subset (`95.41% -> 94.90%`).
+3. **Basic vs. Complex SQL Tradeoff (Parses & Matches Schema vs. Execution Accuracy)**: Adding BIRD, Spider, and DuckDB multi-clause queries improved held-out **Parses & Matches Schema (not execution accuracy)** (`90.00% -> 91.33%`, `+1.33 pp`), completion token accuracy (`84.24% -> 87.37%`, `+3.13 pp`), and perplexity (`2.013 -> 1.694`), with a minor `-0.51 pp` dip on **Basic Parses & Matches Schema (not execution accuracy)** (`95.41% -> 94.90%`). However, as Section 6.2 shows, parsing and naming a valid schema table is far easier than producing semantically correct SQL: pure-neural execution match on real SQLite benchmarks (`birdsql/bird_mini_dev` and `KaggleDBQA`) is `0.00%` (`9.80%` and `13.51%` valid-execution rates).
 4. **SELECT/Analytics Focus**: Public dataset filtering intentionally excludes destructive DDL/DML (`DROP`, `ALTER`, `TRUNCATE`, `INSERT`, `UPDATE`, `DELETE`) from generative training; DML safety detection is handled via the `missing_where_dml` classification head and deterministic guardrails in `sql_engine/` and `db_connectors/`.
 5. **GGUF / Ollama / LM Studio Runtime Scope**: Standard `llama.cpp` GGUF files execute the causal Llama Transformer backbone only (`microsql.auxiliary_heads_omitted = true`). The 3 multi-task classification heads (`dialect_head`, `issue_head`, `validity_head`) and deterministic AST grounding run exclusively in the native pure-NumPy runtime (`MicroSQLClient` or the `/v1` OpenAI-compatible HTTP bridge). See [`docs/MODEL_USAGE_AND_LOCAL_DEPLOYMENT_GUIDE.md`](MODEL_USAGE_AND_LOCAL_DEPLOYMENT_GUIDE.md) for details.
 
@@ -268,6 +312,13 @@ python -m micro_llm.train --multicycle --output-dir models --cache-dir data/hf_c
 python -m micro_llm.export_gguf
 python -m micro_llm.export_gguf --verify-only models/micro_sql_llm.gguf
 
-# 4. Run full automated verification suite
+# 4. Reproduce frozen held-out benchmark (pure NumPy only, zero PyTorch / zero FastAPI)
+python -m micro_llm.evaluate --bench data/hf_cache/frozen_eval.json --model-dir models
+
+# 5. Run SQLite execution accuracy evaluation (deduped vs dataset_manifest.json)
+python -m micro_llm.execution_eval --dataset birdsql/bird_mini_dev --model-dir models --limit 500
+python -m micro_llm.execution_eval --dataset kaggledbqa --model-dir models
+
+# 6. Run full automated verification suite
 python -m pytest -v
 ```
