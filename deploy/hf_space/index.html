@@ -395,7 +395,7 @@
 
       <div class="field">
         <label for="prompt">Prompt or SQL Query</label>
-        <textarea id="prompt" rows="3" placeholder="Top 5 completed orders by total amount, highest first">Top 5 completed orders by total amount, highest first</textarea>
+        <textarea id="prompt" rows="3" placeholder="Top 5 completed orders by total_amount descending">Top 5 completed orders by total_amount descending</textarea>
       </div>
 
       <div class="field">
@@ -448,21 +448,21 @@
         title: "MSSQL · Generate",
         dialect: "mssql",
         task: "generate",
-        prompt: "Top 5 completed orders by total amount, highest first",
+        prompt: "Top 5 completed orders by total_amount descending",
         schema: "orders(order_id,customer_id,status,total_amount,order_date)",
       },
       {
         title: "Oracle · Generate (Date Filter)",
         dialect: "oracle",
         task: "generate",
-        prompt: "Count orders placed in December 2025",
+        prompt: "List completed orders placed in 2025",
         schema: "orders(order_id,status,order_date)",
       },
       {
         title: "MySQL · Generate (Group By)",
         dialect: "mysql",
         task: "generate",
-        prompt: "Number of orders per status",
+        prompt: "Count orders grouped by status",
         schema: "orders(order_id,status)",
       },
       {

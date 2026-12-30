@@ -31,6 +31,7 @@ data/hf_cache/raw/
 data/hf_cache/*.jsonl
 !data/hf_cache/dataset_manifest.json
 !data/hf_cache/frozen_eval.json
+!data/hf_cache/train_hash_index.jsonl.gz
 
 # Large cached execution evaluation benchmarks & extracted SQLite databases
 # Re-download anytime via: python -m micro_llm.execution_eval

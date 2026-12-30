@@ -109,6 +109,10 @@ Evaluated in pure-neural mode (`MicroSQLInferenceEngine`, greedy `temperature=0.
 | `birdsql/bird_mini_dev` *(BIRD dev, disjoint from BIRD train)* | 0 | 500 | **9.80%** (`49/500`) | **0.00%** (`0/500`) |
 | `KaggleDBQA` *(unseen source — zero-shot generalization)* | 0 | 185 | **13.51%** (`25/185`) | **0.00%** (`0/185`) |
 
+> Both benchmarks sit deliberately outside this model's stated scope: long multi-table questions and schemas far beyond the 256-token window, which the Out of Scope section above rules out. They are published to keep this page honest about what a 4M-parameter model can and cannot do, not as a production accuracy claim. The in-scope numbers are the held-out generation results above.
+
+*Scope note: This table covers pure-neural mode only; hybrid mode (neural plus AST grounding) is not measured by it.*
+
 *Definitions: **Valid-execution rate** — generated SQL ran without error against the shipped SQLite file. **Execution match** — predicted and gold result sets are equal as multisets, compared order-sensitively only when the gold query has a top-level `ORDER BY`. Reproduce with:*
 ```bash
 python -m micro_llm.execution_eval --dataset birdsql/bird_mini_dev --model-dir models --limit 500

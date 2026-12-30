@@ -202,7 +202,7 @@ def verify_hf_space(
                 sql_out, validity_out, latency_out = mod.run_task(
                     dialect="mssql",
                     task="generate",
-                    prompt="Top 5 completed orders by total amount, highest first",
+                    prompt="Top 5 completed orders by total_amount descending",
                     schema_text="orders(order_id,customer_id,status,total_amount,order_date)",
                     client=local_client,
                 )
@@ -211,8 +211,15 @@ def verify_hf_space(
                     "validity": validity_out,
                     "latency": latency_out,
                 }
-                if not sql_out.upper().startswith(("SELECT", "WITH")):
-                    errors.append(f"Space smoke run did not return SQL: {sql_out!r}")
+                sql_upper = " ".join(sql_out.upper().split())
+                if not sql_upper.startswith(("SELECT TOP (5)", "SELECT TOP 5")):
+                    errors.append(f"Space smoke run did not return TOP 5 SQL: {sql_out!r}")
+                if "WHERE STATUS = 'COMPLETED'" not in sql_upper:
+                    errors.append(f"Space smoke run missing completed status filter: {sql_out!r}")
+                if "ORDER BY TOTAL_AMOUNT DESC" not in sql_upper:
+                    errors.append(f"Space smoke run missing ORDER BY total_amount DESC: {sql_out!r}")
+                if "GROUP BY" in sql_upper:
+                    errors.append(f"Space smoke run unexpectedly grouped rows: {sql_out!r}")
                 if "Status: VALID" not in validity_out:
                     errors.append(f"Space smoke run validity check failed: {validity_out!r}")
                 if "ms" not in latency_out:

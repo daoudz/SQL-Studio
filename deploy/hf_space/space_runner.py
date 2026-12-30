@@ -18,19 +18,19 @@ EXAMPLES: list[list[str]] = [
     [
         "mssql",
         "generate",
-        "Top 5 completed orders by total amount, highest first",
+        "Top 5 completed orders by total_amount descending",
         "orders(order_id,customer_id,status,total_amount,order_date)",
     ],
     [
         "oracle",
         "generate",
-        "Count orders placed in December 2025",
+        "List completed orders placed in 2025",
         "orders(order_id,status,order_date)",
     ],
     [
         "mysql",
         "generate",
-        "Number of orders per status",
+        "Count orders grouped by status",
         "orders(order_id,status)",
     ],
     [

@@ -25,6 +25,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import math
@@ -43,6 +44,7 @@ from micro_llm.inference import MicroSQLInferenceEngine
 from micro_llm.tokenizer import MicroSQLTokenizer
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+PREBUILT_DEDUPE_INDEX_NAME = "train_hash_index.jsonl.gz"
 DEFAULT_MODEL_DIR = REPO_ROOT / "models"
 DEFAULT_MANIFEST_PATH = REPO_ROOT / "data" / "hf_cache" / "dataset_manifest.json"
 DEFAULT_EVAL_CACHE_DIR = REPO_ROOT / "data" / "eval_cache"
@@ -327,7 +329,11 @@ def _index_parquet_file(path: Path, index: DedupeIndex) -> bool:
         return False
 
 
-def load_manifest_dedupe_index(manifest_path: str | Path = DEFAULT_MANIFEST_PATH) -> DedupeIndex:
+def load_manifest_dedupe_index(
+    manifest_path: str | Path = DEFAULT_MANIFEST_PATH,
+    *,
+    use_prebuilt_index: bool = True,
+) -> DedupeIndex:
     """Build normalized SQL-hash and question-hash sets from dataset_manifest.json and its cached splits/artifacts."""
     mpath = Path(manifest_path)
     if not mpath.exists() and (REPO_ROOT / "dataset_manifest.json").exists():
@@ -407,6 +413,26 @@ def load_manifest_dedupe_index(manifest_path: str | Path = DEFAULT_MANIFEST_PATH
                     index.add_pair(sql_v, q_v)
             index.sources_indexed.append(f"raw/{local_name}")
 
+    # 4. Fall back to the prebuilt compact hash index when raw/split files are absent (e.g. clean clone)
+    prebuilt_path = cache_dir / PREBUILT_DEDUPE_INDEX_NAME
+    if use_prebuilt_index and index.skipped_sources and prebuilt_path.is_file():
+        with gzip.open(prebuilt_path, "rt", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                entry = json.loads(line)
+                kind = entry.get("k")
+                digest = str(entry.get("h") or "").strip().lower()
+                if not digest:
+                    continue
+                if kind == "sql":
+                    index.sql_hashes.add(digest)
+                elif kind == "q":
+                    index.question_hashes.add(digest)
+        index.sources_indexed.append(PREBUILT_DEDUPE_INDEX_NAME)
+        index.skipped_sources.clear()
+
     return index
 
 
@@ -421,8 +447,10 @@ def dedupe_eval_examples(
     dropped_both = 0
 
     for ex in examples:
-        sql_hit = normalized_sql_hash(ex.gold_sql) in dedupe_index.sql_hashes
-        q_hit = normalized_question_hash(ex.question) in dedupe_index.question_hashes
+        sql_h = normalized_sql_hash(ex.gold_sql)
+        q_h = normalized_question_hash(ex.question)
+        sql_hit = (sql_h in dedupe_index.sql_hashes) or (sql_h[:16] in dedupe_index.sql_hashes)
+        q_hit = (q_h in dedupe_index.question_hashes) or (q_h[:16] in dedupe_index.question_hashes)
         if sql_hit and q_hit:
             dropped_both += 1
             dropped_sql += 1
@@ -442,8 +470,10 @@ def dedupe_eval_examples(
             "artifacts were found locally next to dataset_manifest.json. Hydrate data/hf_cache/ via "
             "'python -m micro_llm.public_datasets' to perform full manifest deduplication."
         )
-    elif "train.jsonl" not in dedupe_index.sources_indexed and not any(
-        s.startswith("raw/") for s in dedupe_index.sources_indexed
+    elif (
+        "train.jsonl" not in dedupe_index.sources_indexed
+        and PREBUILT_DEDUPE_INDEX_NAME not in dedupe_index.sources_indexed
+        and not any(s.startswith("raw/") for s in dedupe_index.sources_indexed)
     ):
         warnings.append(
             "Dedupe index lacks training data (neither train.jsonl nor raw/ manifest artifacts were found "

@@ -176,16 +176,39 @@ def test_space_run_task_all_tasks_and_edge_cases() -> None:
     client = MicroSQLClient(model_dir=MODELS_DIR, mode="hybrid")
     schema_full = "orders(order_id,customer_id,status,total_amount,order_date)"
 
-    # All 3 widget-aligned generation examples
-    for dialect, prompt, schema in (
-        ("mssql", "Top 5 completed orders by total amount, highest first", schema_full),
-        ("oracle", "Count orders placed in December 2025", "orders(order_id,status,order_date)"),
-        ("mysql", "Number of orders per status", "orders(order_id,status)"),
-    ):
-        sql_out, val_out, lat_out = mod.run_task(dialect, "generate", prompt, schema, client=client)
-        assert sql_out.upper().startswith(("SELECT", "WITH"))
-        assert "Status: VALID" in val_out
-        assert "ms" in lat_out
+    # All 3 Space headline generation examples must validate AND actually answer the prompt
+    mssql_sql, mssql_val, mssql_lat = mod.run_task(
+        "mssql", "generate", "Top 5 completed orders by total_amount descending", schema_full, client=client
+    )
+    mssql_u = " ".join(mssql_sql.upper().split())
+    assert "TOP (5)" in mssql_u
+    assert "STATUS = 'COMPLETED'" in mssql_u
+    assert "ORDER BY TOTAL_AMOUNT DESC" in mssql_u
+    assert "GROUP BY" not in mssql_u
+    assert "Status: VALID" in mssql_val and "ms" in mssql_lat
+
+    oracle_sql, oracle_val, oracle_lat = mod.run_task(
+        "oracle",
+        "generate",
+        "List completed orders placed in 2025",
+        "orders(order_id,status,order_date)",
+        client=client,
+    )
+    oracle_u = " ".join(oracle_sql.upper().split())
+    assert "DATE '2025-01-01'" in oracle_u
+    assert "DATE '2026-01-01'" in oracle_u
+    assert "STATUS = 'COMPLETED'" in oracle_u
+    assert "GROUP BY" not in oracle_u
+    assert "Status: VALID" in oracle_val and "ms" in oracle_lat
+
+    mysql_sql, mysql_val, mysql_lat = mod.run_task(
+        "mysql", "generate", "Count orders grouped by status", "orders(order_id,status)", client=client
+    )
+    mysql_u = " ".join(mysql_sql.upper().split())
+    assert "COUNT(*)" in mysql_u
+    assert "GROUP BY STATUS" in mysql_u
+    assert "ROW_NUMBER" not in mysql_u
+    assert "Status: VALID" in mysql_val and "ms" in mysql_lat
 
     # Generate with empty optional schema (uses default schema)
     sql_no_schema, val_no_schema, _ = mod.run_task(

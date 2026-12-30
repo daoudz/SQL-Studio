@@ -385,6 +385,10 @@ Evaluated in pure-neural mode (`MicroSQLInferenceEngine`, greedy `temperature=0.
 | `birdsql/bird_mini_dev` *(BIRD dev, disjoint from BIRD train)* | 0 | 500 | **9.80%** (`49/500`) | **0.00%** (`0/500`) |
 | `KaggleDBQA` *(unseen source — zero-shot generalization)* | 0 | 185 | **13.51%** (`25/185`) | **0.00%** (`0/185`) |
 
+> Both benchmarks sit deliberately outside this model's stated scope: long multi-table questions and schemas far beyond the 256-token window, which the Out of Scope section above rules out. They are published to keep this page honest about what a 4M-parameter model can and cannot do, not as a production accuracy claim. The in-scope numbers are the held-out generation results above.
+
+*Scope note: This table covers pure-neural mode only; hybrid mode (neural plus AST grounding) is not measured by it.*
+
 *Definitions: **Valid-execution rate** — generated SQL ran without error against the shipped SQLite file. **Execution match** — predicted and gold result sets are equal as multisets, compared order-sensitively only when the gold query has a top-level `ORDER BY`.*
 
 ```bash
@@ -646,6 +650,10 @@ def prepare_hf_bundle(staging_dir: Path) -> None:
         shutil.copy2(REPO_ROOT / "models" / name, staging_dir / name)
     shutil.copy2(REPO_ROOT / "data" / "hf_cache" / "dataset_manifest.json", staging_dir / "dataset_manifest.json")
     shutil.copy2(REPO_ROOT / "data" / "hf_cache" / "frozen_eval.json", staging_dir / "frozen_eval.json")
+    shutil.copy2(
+        REPO_ROOT / "data" / "hf_cache" / "train_hash_index.jsonl.gz",
+        staging_dir / "train_hash_index.jsonl.gz",
+    )
 
     # 2. Ollama-on-Hub metadata files (template + params)
     (staging_dir / "template").write_text(OLLAMA_TEMPLATE, encoding="utf-8")
@@ -841,6 +849,14 @@ def verify_hf_bundle(staging_dir: Path) -> dict[str, Any]:
     if manifest_staged.is_file() and manifest_src.is_file():
         if hashlib.sha256(manifest_staged.read_bytes()).hexdigest() != hashlib.sha256(manifest_src.read_bytes()).hexdigest():
             errors.append("Staged dataset_manifest.json SHA-256 does not match data/hf_cache/dataset_manifest.json.")
+
+    index_staged = staging_dir / "train_hash_index.jsonl.gz"
+    index_src = REPO_ROOT / "data" / "hf_cache" / "train_hash_index.jsonl.gz"
+    if not index_staged.is_file():
+        errors.append("Missing required dedupe index in HF bundle: train_hash_index.jsonl.gz")
+    elif index_src.is_file():
+        if hashlib.sha256(index_staged.read_bytes()).hexdigest() != hashlib.sha256(index_src.read_bytes()).hexdigest():
+            errors.append("Staged train_hash_index.jsonl.gz SHA-256 does not match data/hf_cache/train_hash_index.jsonl.gz.")
 
     if not (staging_dir / "micro_llm" / "evaluate.py").is_file():
         errors.append("Missing micro_llm/evaluate.py in HF bundle.")

@@ -275,6 +275,52 @@ def test_incomplete_dedupe_warnings_zip_extraction_and_download_guard(
     )
     assert "Dedupe warning:" in summary
 
+    # 1b. Prebuilt train_hash_index.jsonl.gz enables complete=True on clean clones without raw/ or train.jsonl
+    from micro_llm.build_dedupe_index import build_dedupe_index
+
+    src_dir = tmp_path / "hydrated_hf"
+    src_raw = src_dir / "raw"
+    src_raw.mkdir(parents=True)
+    (src_dir / "train.jsonl").write_text(
+        json.dumps({"prompt": "Total items count?", "sql": "SELECT COUNT(*) FROM items"}) + "\n",
+        encoding="utf-8",
+    )
+    (src_raw / "sample.json").write_text(
+        json.dumps([{"question": "List item names", "answer": "SELECT name FROM items"}]),
+        encoding="utf-8",
+    )
+    src_manifest = src_dir / "dataset_manifest.json"
+    src_manifest.write_text(
+        json.dumps({"version": 2, "artifacts": [{"local_name": "sample.json"}]}),
+        encoding="utf-8",
+    )
+    idx_out = empty_dir / "train_hash_index.jsonl.gz"
+    with pytest.raises(RuntimeError, match="partial dedupe index"):
+        build_dedupe_index(src_manifest, idx_out)
+    (src_dir / "val.jsonl").write_text("", encoding="utf-8")
+    (src_dir / "heldout_test.jsonl").write_text("", encoding="utf-8")
+    build_summary = build_dedupe_index(src_manifest, idx_out)
+    assert build_summary["sql_hashes"] == 2
+    assert build_summary["question_hashes"] == 2
+    assert build_summary["size_bytes"] > 0
+
+    clean_idx = load_manifest_dedupe_index(manifest)
+    assert "train_hash_index.jsonl.gz" in clean_idx.sources_indexed
+    assert clean_idx.skipped_sources == []
+    kept_clean, clean_stats = dedupe_eval_examples(
+        [
+            EvalExample("1", "db", tmp_path / "x.sqlite", "Different question", "select count(*) from items;"),
+            EvalExample("2", "db", tmp_path / "x.sqlite", "List item names?", "SELECT id FROM items"),
+            EvalExample("3", "db", tmp_path / "x.sqlite", "Max price?", "SELECT MAX(price) FROM items"),
+        ],
+        clean_idx,
+    )
+    assert clean_stats.complete is True
+    assert clean_stats.warnings == []
+    assert clean_stats.dropped_by_sql_hash == 1
+    assert clean_stats.dropped_by_question_hash == 1
+    assert [e.example_id for e in kept_clean] == ["3"]
+
     # 2. Zip extraction ignores macOS __MACOSX / ._ resource forks
     zip_path = tmp_path / "dbs.zip"
     with zipfile.ZipFile(zip_path, "w") as zf:

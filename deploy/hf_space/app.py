@@ -182,7 +182,7 @@ Ultra-compact **4.0M-parameter** SQL model trained from scratch (`3.61 MB` INT8 
 
         prompt_tb = gr.Textbox(
             label="Prompt or SQL Query",
-            placeholder="e.g. Top 5 completed orders by total amount, highest first",
+            placeholder="e.g. Top 5 completed orders by total_amount descending",
             lines=3,
         )
         schema_tb = gr.Textbox(
