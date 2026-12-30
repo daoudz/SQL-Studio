@@ -1,0 +1,132 @@
+{
+  "version": 2,
+  "generated_at_utc": "2026-12-30T08:01:30.704353+00:00",
+  "seed": 42,
+  "artifacts": [
+    {
+      "dataset": "gretelai/synthetic_text_to_sql",
+      "repo_id": "gretelai/synthetic_text_to_sql",
+      "filename": "synthetic_text_to_sql_train.snappy.parquet",
+      "local_name": "gretelai_train.snappy.parquet",
+      "bytes": 32363736,
+      "sha256": "2bee9ac07cf5057d36b5ea30fb47d948697e882f42bd1cc661185396287c0180"
+    },
+    {
+      "dataset": "gretelai/synthetic_text_to_sql",
+      "repo_id": "gretelai/synthetic_text_to_sql",
+      "filename": "synthetic_text_to_sql_test.snappy.parquet",
+      "local_name": "gretelai_test.snappy.parquet",
+      "bytes": 1901018,
+      "sha256": "f2056edcd897db59c89d12bde149a36d4e242ac0d2c6d4d42b1f2bc764318993"
+    },
+    {
+      "dataset": "b-mc2/sql-create-context",
+      "repo_id": "b-mc2/sql-create-context",
+      "filename": "sql_create_context_v4.json",
+      "local_name": "bmc2_sql_create_context_v4.json",
+      "bytes": 21752418,
+      "sha256": "280961458ccb74731104ae9af715797a0332327a33a210120a6884085a5c03f0"
+    },
+    {
+      "dataset": "knowrohit07/know_sql",
+      "repo_id": "knowrohit07/know_sql",
+      "filename": "know_sql_val3{ign}.json",
+      "local_name": "know_sql_val3.json",
+      "bytes": 13514003,
+      "sha256": "65f0c4356fac4277279b33e0cf0229de00b238cb36567ceb8cf4869677e73bb8"
+    },
+    {
+      "dataset": "richardr1126/spider-context-instruct",
+      "repo_id": "richardr1126/spider-context-instruct",
+      "filename": "train_sql.json",
+      "local_name": "spider_context_train.json",
+      "bytes": 8688830,
+      "sha256": "af21267f56622d20014ca1c28c875c8eca8426ff40b7eed1a8c22b53b51762ea"
+    },
+    {
+      "dataset": "richardr1126/spider-context-validation",
+      "repo_id": "richardr1126/spider-context-validation",
+      "filename": "validation_sql.json",
+      "local_name": "spider_context_val.json",
+      "bytes": 879391,
+      "sha256": "05d92b323063bce465e520c2896a03ca1c1f4ed35dd4d89228a45309600acd98"
+    },
+    {
+      "dataset": "xu3kev/BIRD-SQL-data-train",
+      "repo_id": "xu3kev/BIRD-SQL-data-train",
+      "filename": "data/train-00000-of-00001-fe8894d41b7815be.parquet",
+      "local_name": "bird_sql_train.parquet",
+      "bytes": 2331031,
+      "sha256": "c47ccebf3c9168d2a1957882489cfaedaea63a8a2ab7ddb1c57de26c11c0a762"
+    },
+    {
+      "dataset": "motherduckdb/duckdb-text2sql-25k",
+      "repo_id": "motherduckdb/duckdb-text2sql-25k",
+      "filename": "train.jsonl",
+      "local_name": "duckdb_text2sql_25k.jsonl",
+      "bytes": 35765700,
+      "sha256": "b4894d2e19b892bfe22439b0bd93d5228e1634dc73029c3373afe04c8afd23d8"
+    }
+  ],
+  "raw_row_counts": {
+    "gretelai_train": 100000,
+    "gretelai_test": 5851,
+    "b_mc2_sql_create_context": 78577,
+    "know_sql": 49456,
+    "spider_context_train": 7000,
+    "spider_context_val": 1034,
+    "bird_sql_train": 9428,
+    "duckdb_text2sql_25k": 25000
+  },
+  "excluded_test_collisions": 9043,
+  "source_split_counts": {
+    "gretelai/synthetic_text_to_sql": {
+      "train": 69482,
+      "val": 6127,
+      "heldout_test": 11195
+    },
+    "motherduckdb/duckdb-text2sql-25k": {
+      "train": 8757,
+      "val": 439,
+      "heldout_test": 625
+    },
+    "b-mc2/sql-create-context": {
+      "train": 62746,
+      "val": 5540,
+      "heldout_test": 5534
+    },
+    "xu3kev/BIRD-SQL-data-train": {
+      "train": 5924,
+      "val": 894,
+      "heldout_test": 766
+    },
+    "richardr1126/spider-context-instruct": {
+      "train": 1579,
+      "val": 205,
+      "heldout_test": 122
+    },
+    "richardr1126/spider-context-validation": {
+      "train": 279,
+      "val": 19,
+      "heldout_test": 0
+    }
+  },
+  "filtered_split_counts": {
+    "train": 148767,
+    "val": 13224,
+    "heldout_test": 18242,
+    "total_filtered_unique": 180233
+  },
+  "unique_schema_counts": {
+    "train": 109984,
+    "val": 9687,
+    "heldout_test": 14645
+  },
+  "leakage_checks": {
+    "sql_hash_overlap": 0,
+    "schema_fingerprint_overlap": 0,
+    "frozen_eval_sql_hash_overlap": 0,
+    "frozen_eval_schema_overlap": 0,
+    "zero_leakage_verified": true
+  }
+}

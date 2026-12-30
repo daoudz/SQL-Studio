@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sql-studio"
+version = "1.0.0"
+description = "Enterprise Multi-Dialect SQL Studio, Query Manager, Autonomous Verification Agent, and 4.0M INT8 MicroSQL-LLM for Oracle, Teradata, MS SQL, and MySQL"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "daoudz", email = "ahmed.mustafa.daoud@gmail.com" }]
+requires-python = ">=3.10"
+keywords = ["sql", "oracle", "teradata", "mssql", "mysql", "llm", "gguf", "ollama", "lm-studio", "sql-ide", "query-optimizer"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+    "Programming Language :: Python :: 3",
+    "Topic :: Database",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+    "pydantic>=2.10.0",
+    "numpy>=1.26.0",
+    "cryptography>=43.0.0",
+    "httpx>=0.27.0",
+    "pytest>=8.0.0",
+]
+
+[project.optional-dependencies]
+drivers = [
+    "oracledb>=2.4.0",
+    "pyodbc>=5.1.0",
+    "pymysql>=1.1.0",
+    "teradatasql>=20.0.0",
+]
+train = [
+    "torch>=2.4.0",
+    "numpy>=1.26.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "httpx>=0.27.0",
+    "ruff>=0.8.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/daoudz/SQL-Studio"
+Repository = "https://github.com/daoudz/SQL-Studio"
+"Companion Model" = "https://github.com/daoudz/MicroSQL-LLM"
+
+[tool.setuptools.packages.find]
+include = ["app*", "agent*", "db_connectors*", "micro_llm*", "sql_engine*"]

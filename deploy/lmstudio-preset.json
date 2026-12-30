@@ -1,0 +1,39 @@
+{
+  "name": "MicroSQL-LM-4.0M-Q8_0",
+  "description": "LM Studio inference preset for MicroSQL-LM-4.0M-INT8-v2 (Oracle, Teradata, MSSQL, MySQL, SQLite). Swap <|dialect:mssql|> for oracle, teradata, mysql, or sqlite, and <|task:generate|> for understand, review, optimize, or translate.",
+  "model_file": "micro_sql_llm.gguf",
+  "recommended_install_paths": {
+    "windows": "%USERPROFILE%\\.lmstudio\\models\\local\\microsql-lm\\micro_sql_llm.gguf",
+    "macos_linux": "~/.lmstudio/models/local/microsql-lm/micro_sql_llm.gguf"
+  },
+  "prompt_template": "<|task:generate|><|dialect:mssql|><|in|>{prompt}<|out|>",
+  "prompt_template_with_schema": "<|task:generate|><|dialect:mssql|><|schema|>{schema}<|in|>{prompt}<|out|>",
+  "input_prefix": "<|task:generate|><|dialect:mssql|><|in|>",
+  "input_suffix": "<|out|>",
+  "system_prefix": "<|schema|>",
+  "system_suffix": "",
+  "context_length": 256,
+  "temperature": 0.0,
+  "top_p": 0.9,
+  "max_tokens": 96,
+  "stop_strings": [
+    "<|eos|>",
+    "<|pad|>"
+  ],
+  "supported_tasks": [
+    "generate",
+    "understand",
+    "review",
+    "optimize",
+    "translate",
+    "validate"
+  ],
+  "supported_dialects": [
+    "oracle",
+    "teradata",
+    "mssql",
+    "mysql",
+    "sqlite"
+  ],
+  "notes": "Standard GGUF runs the causal LM backbone only. For auxiliary classification heads (dialect_head, issue_head, validity_head) and deterministic AST grounding, run `python -m micro_llm.openai_server --port 8080` and connect via http://127.0.0.1:8080/v1."
+}

@@ -1,0 +1,21 @@
+{
+  "model_name": "MicroSQL-LM-0.87M-INT8",
+  "parameters": 871439,
+  "quantized_disk_bytes": 851750,
+  "generate_eval_count": 300,
+  "classify_validate_eval_count": 1500,
+  "generate_completion_loss": 12.4671,
+  "generate_completion_perplexity": 259657.898,
+  "generate_completion_token_accuracy": 0.0603,
+  "generate_ast_schema_pass_rate": 0.0,
+  "generate_basic_sql_pass_rate": 0.0,
+  "raw_dialect_accuracy": 1.0,
+  "raw_issue_f1": 1.0,
+  "validity_head_present": false,
+  "validity_accuracy": null,
+  "validity_f1": null,
+  "raw_validity_accuracy": null,
+  "conditioned_validate_accuracy": null,
+  "avg_analyze_latency_ms": 4.39,
+  "avg_generate_latency_ms": 27.68
+}

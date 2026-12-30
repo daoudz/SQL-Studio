@@ -1,0 +1,20 @@
+{
+  "model_name": "MicroSQL-LM-4.0M-INT8-v2",
+  "vocab_size": 2560,
+  "d_model": 256,
+  "n_layers": 6,
+  "n_heads": 8,
+  "n_kv_heads": 2,
+  "d_ff": 512,
+  "max_seq_len": 256,
+  "rope_theta": 10000.0,
+  "rms_norm_eps": 1e-05,
+  "tie_embeddings": true,
+  "num_dialects": 5,
+  "num_issues": 10,
+  "has_validity_head": true,
+  "pad_token_id": 0,
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "unk_token_id": 3
+}

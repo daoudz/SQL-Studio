@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MicroSQL Enterprise Studio — Multi-Dialect SQL IDE &amp; Micro-LLM Agent</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-dot"></div>
+      <div>
+        <div class="brand-title">MicroSQL Enterprise Studio</div>
+        <div class="brand-sub">Oracle &middot; Teradata &middot; MS SQL &middot; MySQL</div>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <label class="ctrl-group">
+        <span>Connection</span>
+        <select id="connectionSelect"></select>
+      </label>
+      <label class="ctrl-group">
+        <span>Dialect</span>
+        <select id="dialectSelect">
+          <option value="oracle">Oracle</option>
+          <option value="teradata">Teradata</option>
+          <option value="mssql" selected>MS SQL (T-SQL)</option>
+          <option value="mysql">MySQL</option>
+          <option value="sqlite">SQLite</option>
+        </select>
+      </label>
+      <button id="btnTestConn" class="btn btn-ghost" title="Test active connection">Test Conn</button>
+      <button id="btnNewConn" class="btn btn-ghost">+ Connection</button>
+      <button id="btnDeleteConn" class="btn btn-ghost btn-danger-ghost" title="Delete active connection">Delete Conn</button>
+      <button id="btnModelInfo" class="badge-btn" title="Inspect Micro-SQL-LLM weights & metrics">
+        <span id="modelBadge">Micro-LLM Loading...</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="side-tabs">
+        <button class="side-tab active" data-side="schema">Schema</button>
+        <button class="side-tab" data-side="library">Queries</button>
+        <button class="side-tab" data-side="drivers">Engines</button>
+      </div>
+
+      <div id="side-schema" class="side-panel active">
+        <div class="panel-header">
+          <span>Schema Catalog</span>
+          <button id="btnRefreshSchema" class="btn-xs">Refresh</button>
+        </div>
+        <div id="schemaTree" class="tree-list"></div>
+      </div>
+
+      <div id="side-library" class="side-panel">
+        <div class="panel-header">
+          <span>Saved Queries</span>
+          <div class="row-gap">
+            <label class="btn-xs file-btn">Import .sql<input type="file" id="importSqlInput" accept=".sql,.txt" hidden /></label>
+            <button id="btnNewTab" class="btn-xs">+ New</button>
+          </div>
+        </div>
+        <input id="querySearchInput" class="search-input" type="text" placeholder="Search queries, tags..." />
+        <div id="queryLibraryList" class="library-list"></div>
+      </div>
+
+      <div id="side-drivers" class="side-panel">
+        <div class="panel-header">
+          <span>Saved Connections</span>
+        </div>
+        <div id="connectionsList" class="drivers-list" style="flex:0 1 auto;max-height:45%"></div>
+        <div class="panel-header">
+          <span>DB Engines &amp; Drivers</span>
+        </div>
+        <div id="driversList" class="drivers-list"></div>
+      </div>
+    </aside>
+
+    <!-- Center Editor + Results Dock -->
+    <section class="center-pane">
+      <div class="editor-tabs-bar" id="editorTabs"></div>
+
+      <div class="toolbar">
+        <button id="btnRun" class="btn btn-primary" title="Run SQL or selected text (Ctrl+Enter)">&#9654; Run</button>
+        <button id="btnExplainPlan" class="btn btn-secondary" title="Inspect DB execution plan (EXPLAIN PLAN)">Explain Plan</button>
+        <button id="btnValidate" class="btn btn-secondary">Validate</button>
+        <button id="btnFormat" class="btn btn-ghost">Format</button>
+        <div class="divider"></div>
+        <button id="btnUnderstand" class="btn btn-ai">Explain</button>
+        <button id="btnReview" class="btn btn-ai">Review</button>
+        <button id="btnOptimize" class="btn btn-ai">Optimize</button>
+        <div class="translate-group">
+          <select id="translateTarget">
+            <option value="oracle">To Oracle</option>
+            <option value="teradata">To Teradata</option>
+            <option value="mssql">To MSSQL</option>
+            <option value="mysql">To MySQL</option>
+          </select>
+          <button id="btnTranslate" class="btn btn-ghost">Translate</button>
+        </div>
+        <div class="divider"></div>
+        <button id="btnSaveQuery" class="btn btn-ghost">Save</button>
+        <button id="btnVersions" class="btn btn-ghost">Versions</button>
+        <button id="btnDownloadSql" class="btn btn-ghost">Export .sql</button>
+      </div>
+
+      <div class="editor-container">
+        <pre id="lineNumbers" class="line-numbers">1</pre>
+        <textarea id="sqlEditor" class="sql-editor" spellcheck="false" placeholder="-- Write or generate Oracle, Teradata, MSSQL, or MySQL queries here... (Ctrl+Enter to execute)"></textarea>
+      </div>
+
+      <div class="status-strip">
+        <span id="statusText">Ready</span>
+        <span id="cursorPos">Ln 1, Col 1</span>
+      </div>
+
+      <!-- Bottom Output Dock -->
+      <div class="bottom-dock">
+        <div class="dock-tabs">
+          <button class="dock-tab active" data-dock="results">Results</button>
+          <button class="dock-tab" data-dock="plan">Execution Plan</button>
+          <button class="dock-tab" data-dock="intelligence">LLM Review &amp; Optimizer</button>
+          <button class="dock-tab" data-dock="history">Audit Log</button>
+          <div class="dock-actions">
+            <button id="btnExportCsv" class="btn-xs">Export CSV</button>
+            <button id="btnExportJson" class="btn-xs">Export JSON</button>
+          </div>
+        </div>
+
+        <div id="dock-results" class="dock-panel active">
+          <div id="resultsMeta" class="meta-bar">Run a query to inspect results.</div>
+          <div id="resultsTableWrap" class="table-wrap"></div>
+        </div>
+
+        <div id="dock-plan" class="dock-panel">
+          <div id="planContent" class="intel-wrap">
+            <p class="muted">Click <strong>Explain Plan</strong> to inspect the database query execution plan and index/scan warnings.</p>
+          </div>
+        </div>
+
+        <div id="dock-intelligence" class="dock-panel">
+          <div id="intelligenceContent" class="intel-wrap">
+            <p class="muted">Use <strong>Explain</strong>, <strong>Review</strong>, <strong>Optimize</strong>, or <strong>Translate</strong> to invoke the Micro-SQL-LLM.</p>
+          </div>
+        </div>
+
+        <div id="dock-history" class="dock-panel">
+          <div class="panel-header">
+            <span>Enterprise Execution Audit Log</span>
+            <button id="btnRefreshHistory" class="btn-xs">Refresh</button>
+          </div>
+          <div id="historyTableWrap" class="table-wrap"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Panel: Autonomous SQL Agent -->
+    <aside class="agent-pane">
+      <div class="panel-header">
+        <span>Autonomous SQL Agent</span>
+        <span class="pill">Micro-LLM + Verifier</span>
+      </div>
+
+      <div class="agent-controls">
+        <label class="ctrl-label">Agent Workflow</label>
+        <select id="agentMode" class="full-input">
+          <option value="generate_and_verify">Generate SQL &rarr; Execute &rarr; Verify</option>
+          <option value="optimize_and_verify">Optimize Editor SQL &rarr; Verify Equivalence</option>
+          <option value="run_and_verify">Run Editor SQL &rarr; Self-Heal &rarr; Verify</option>
+        </select>
+
+        <label class="ctrl-label">Goal / Natural Language Prompt</label>
+        <textarea id="agentPrompt" class="agent-textarea" rows="3" placeholder="e.g. Top 5 completed orders in 2025 by total_amount with customer names"></textarea>
+
+        <div class="agent-btn-row">
+          <button id="btnGenerateOnly" class="btn btn-secondary">Generate SQL</button>
+          <button id="btnRunAgent" class="btn btn-primary">Run Agent</button>
+        </div>
+      </div>
+
+      <div id="agentOutput" class="agent-output">
+        <p class="muted">The autonomous agent inspects your active DB schema, invokes the quantized Micro-SQL-LLM, validates safety guardrails, executes the query, self-heals errors, and verifies result invariants &amp; optimization equivalence.</p>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Modal Container -->
+  <div id="modalOverlay" class="modal-overlay hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="modalTitle">Modal</h3>
+        <button id="modalClose" class="btn-xs">&times;</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

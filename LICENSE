@@ -1,3 +1,29 @@
+COPYRIGHT AND DUAL-LICENSE NOTICE — FREE FOR NON-COMMERCIAL USE ONLY
+(GNU GPLv3 + Commercial License Requirement)
+
+Copyright (c) 2026 daoudz (https://github.com/daoudz). All rights reserved.
+
+1. FREE NON-COMMERCIAL USE (GNU GPLv3)
+   This repository — including its source code, documentation, and trained
+   MicroSQL-LM model weights (.npz, .gguf) — is licensed free of charge
+   under the terms of the GNU General Public License, Version 3 (GPLv3),
+   reproduced verbatim below, SOLELY for personal, educational, academic
+   research, and non-commercial open-source development purposes.
+
+2. NON-FREE FOR COMMERCIAL USE (COMMERCIAL LICENSE REQUIRED)
+   Commercial use of this software or model weights is NOT free of charge and
+   is NOT granted without a separate paid Commercial License Agreement from
+   the copyright holder. Restricted commercial uses include, without
+   limitation: corporate or enterprise internal production use, SaaS or
+   hosted offerings, bundling/redistribution inside commercial products,
+   paid consulting or client deliverables, and any revenue-generating or
+   business-competitive deployment.
+
+   For commercial licensing inquiries, contact the copyright holder via:
+   https://github.com/daoudz
+   See COMMERCIAL_LICENSE.md for full dual-licensing terms and summary.
+
+--------------------------------------------------------------------------------
                     GNU GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007
 

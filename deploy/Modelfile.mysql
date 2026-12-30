@@ -1,0 +1,31 @@
+# Ollama Modelfile for MicroSQL-LM (Llama-architecture GGUF v3)
+#
+# Build & run locally from the repository root:
+#   python -m micro_llm.export_gguf
+#   ollama create microsql-lm -f deploy/Modelfile
+#   ollama run microsql-lm "top 5 completed orders in 2025"
+#
+# Prompt format note:
+#   MicroSQL-LM was trained on structured control tokens:
+#     <|task:generate|><|dialect:mssql|><|schema|>orders(order_id,total_amount,status,order_date)<|in|>PROMPT<|out|>
+#   This Modelfile wraps prompts in the default generate/mysql template
+#   (and passes SYSTEM as <|schema|> when set). To invoke other tasks or dialects
+#   directly via Ollama's HTTP API, send raw: true with the full control-token prompt
+#   or customize the TEMPLATE line below (e.g., <|dialect:oracle|>, <|task:optimize|>).
+#
+# Technical honesty note:
+#   Standard llama.cpp / Ollama GGUF runs the causal LM Transformer backbone only;
+#   the auxiliary classification heads (dialect_head, issue_head, validity_head)
+#   and the deterministic AST grounding layer are available via MicroSQLClient
+#   (micro_llm/sdk.py) or the OpenAI-compatible HTTP bridge (/v1/chat/completions).
+
+FROM ../models/micro_sql_llm.gguf
+
+TEMPLATE """<|task:generate|><|dialect:mysql|>{{- if .System }}<|schema|>{{ .System }}{{- end }}<|in|>{{ .Prompt }}<|out|>"""
+
+PARAMETER num_ctx 256
+PARAMETER temperature 0.0
+PARAMETER top_p 0.9
+PARAMETER num_predict 96
+PARAMETER stop "<|eos|>"
+PARAMETER stop "<|pad|>"
