@@ -173,7 +173,7 @@ model-index:
 > **Naming:** The repository is **`MicroSQL-LLM`** ([`daoud88/MicroSQL-LLM`](https://huggingface.co/daoud88/MicroSQL-LLM) on Hugging Face Hub, [`daoudz/MicroSQL-LLM`](https://github.com/daoudz/MicroSQL-LLM) on GitHub) and the checkpoint is **`MicroSQL-LM`** (`MicroSQL-LM-4.0M-INT8-v2`, kept unchanged to match the GGUF metadata and citation).
 
 - **Hugging Face Hub Repository:** [huggingface.co/daoud88/MicroSQL-LLM](https://huggingface.co/daoud88/MicroSQL-LLM)
-- **Interactive Demo Space:** [huggingface.co/spaces/daoud88/microsql-lm-demo](https://huggingface.co/spaces/daoud88/microsql-lm-demo) *(Gradio CPU Basic — pure-NumPy hybrid runtime)*
+- **Interactive Demo Space:** [huggingface.co/spaces/daoud88/microsql-lm-demo](https://huggingface.co/spaces/daoud88/microsql-lm-demo) *(In-Browser Pyodide Pure-NumPy Static Space — zero install)*
 - **Companion IDE Repository:** [github.com/daoudz/SQL-Studio](https://github.com/daoudz/SQL-Studio)
 - **Standalone Model Source Repository:** [github.com/daoudz/MicroSQL-LLM](https://github.com/daoudz/MicroSQL-LLM)
 - **License:** **Apache-2.0** (code & model weights — [`LICENSE`](LICENSE) | [`COMMERCIAL_LICENSE.md`](COMMERCIAL_LICENSE.md))
@@ -486,7 +486,7 @@ Licensed under the **Apache License, Version 2.0** for both source code and trai
 
 HF_USAGE_GUIDE = """# MicroSQL-LLM Hugging Face, Ollama, LM Studio & SDK Deployment Guide
 
-This guide covers deploying **`daoud88/MicroSQL-LLM`** (`MicroSQL-LM-4.0M-INT8-v2`, `4,005,136` params, `3.61 MB` INT8 `.npz`, `4.12 MB` `Q8_0` GGUF v3) from Hugging Face Hub across **Ollama**, **LM Studio**, **Python**, **Node.js / TypeScript**, **LangChain**, **LlamaIndex**, and **cURL**, or trying it live in the browser via the **[MicroSQL-LM Demo Space](https://huggingface.co/spaces/daoud88/microsql-lm-demo)**.
+This guide covers deploying **`daoud88/MicroSQL-LLM`** (`MicroSQL-LM-4.0M-INT8-v2`, `4,005,136` params, `3.61 MB` INT8 `.npz`, `4.12 MB` `Q8_0` GGUF v3) from Hugging Face Hub across **Ollama**, **LM Studio**, **Python**, **Node.js / TypeScript**, **LangChain**, **LlamaIndex**, and **cURL**, or trying it live in the **[MicroSQL-LM Demo Space](https://huggingface.co/spaces/daoud88/microsql-lm-demo)** (In-Browser Pyodide Pure-NumPy Static Space — zero install).
 
 ---
 

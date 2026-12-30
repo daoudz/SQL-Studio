@@ -1,13 +1,17 @@
-"""Verify and publish the MicroSQL-LM Gradio Demo Space to Hugging Face Hub.
+"""Verify and publish the MicroSQL-LM Static Pyodide Demo Space to Hugging Face Hub.
 
-Prepares & validates ``deploy/hf_space/`` for ``daoud88/microsql-lm-demo``
-(Gradio SDK, CPU Basic, pure-NumPy ``MicroSQLClient.from_hub`` hybrid runtime).
+Prepares & validates ``deploy/hf_space/`` for ``daoud88/microsql-lm-demo``:
+- Hosted Static Space (free tier): ``README.md``, ``index.html``, ``worker.js``,
+  and ``space_runner.py`` running the real pure-NumPy ``4.0M`` INT8 model
+  in-browser via Pyodide WebAssembly.
+- Local Gradio equivalent: ``app.py`` + ``requirements.txt`` (kept validated
+  for local runs via ``python deploy/hf_space/app.py``).
 
 Usage:
     # Local verification only (no network / no Hub upload)
     python scripts/publish_hf_space.py --verify-only
 
-    # Publish Space once approved (requires Hugging Face write token)
+    # Publish Static Space (requires Hugging Face write token)
     py -3.12 scripts/publish_hf_space.py --repo-id daoud88/microsql-lm-demo
 """
 
@@ -32,7 +36,9 @@ from micro_llm.sdk import MicroSQLClient  # noqa: E402
 DEFAULT_SPACE_REPO_ID = "daoud88/microsql-lm-demo"
 DEFAULT_SPACE_DIR = REPO_ROOT / "deploy" / "hf_space"
 DEFAULT_MODEL_DIR = REPO_ROOT / "models"
-REQUIRED_SPACE_FILES = ("README.md", "requirements.txt", "app.py")
+STATIC_UPLOAD_FILES = ("README.md", "index.html", "worker.js", "space_runner.py")
+LOCAL_GRADIO_FILES = ("app.py", "requirements.txt")
+REQUIRED_SPACE_FILES = STATIC_UPLOAD_FILES + LOCAL_GRADIO_FILES
 REQUIRED_PACKAGES = ("gradio", "numpy", "huggingface_hub")
 FORBIDDEN_PACKAGES = ("torch", "fastapi", "uvicorn")
 
@@ -73,7 +79,7 @@ def verify_hf_space(
     space_dir: Path = DEFAULT_SPACE_DIR,
     model_dir: Path = DEFAULT_MODEL_DIR,
 ) -> dict[str, Any]:
-    """Validate Space files, YAML frontmatter, requirements, and local SQL smoke run."""
+    """Validate Static Pyodide Space files, local Gradio fallback, and hybrid smoke run."""
     errors: list[str] = []
     smoke: dict[str, Any] = {}
 
@@ -105,14 +111,12 @@ def verify_hf_space(
                 if not isinstance(fm, dict):
                     errors.append("Space README.md YAML frontmatter did not parse to a mapping.")
                 else:
-                    if fm.get("sdk") != "gradio":
-                        errors.append(f"Space README.md must declare sdk: gradio (got {fm.get('sdk')!r}).")
-                    if fm.get("app_file") != "app.py":
-                        errors.append(f"Space README.md must declare app_file: app.py (got {fm.get('app_file')!r}).")
+                    if fm.get("sdk") != "static":
+                        errors.append(f"Space README.md must declare sdk: static (got {fm.get('sdk')!r}).")
+                    if fm.get("app_file") != "index.html":
+                        errors.append(f"Space README.md must declare app_file: index.html (got {fm.get('app_file')!r}).")
                     if fm.get("license") != "apache-2.0":
                         errors.append(f"Space README.md must declare license: apache-2.0 (got {fm.get('license')!r}).")
-                    if fm.get("suggested_hardware") != "cpu-basic":
-                        errors.append("Space README.md should declare suggested_hardware: cpu-basic.")
                     models = fm.get("models") or []
                     if "daoud88/MicroSQL-LLM" not in models:
                         errors.append("Space README.md frontmatter 'models' must include 'daoud88/MicroSQL-LLM'.")
@@ -122,7 +126,27 @@ def verify_hf_space(
             except Exception as exc:
                 errors.append(f"Space README.md YAML parse failed: {exc}")
 
-    # 2. Validate requirements.txt
+    # 2. Validate Static Pyodide web assets (index.html + worker.js)
+    index_path = space_dir / "index.html"
+    if index_path.is_file():
+        index_text = index_path.read_text(encoding="utf-8")
+        if "MicroSQl-LLM" in index_text:
+            errors.append("index.html still contains legacy typo 'MicroSQl-LLM'.")
+        if "daoud88/MicroSQL-LLM" not in index_text:
+            errors.append("index.html must reference 'daoud88/MicroSQL-LLM'.")
+        if "./worker.js" not in index_text:
+            errors.append("index.html must spawn Web Worker './worker.js'.")
+
+    worker_path = space_dir / "worker.js"
+    if worker_path.is_file():
+        worker_text = worker_path.read_text(encoding="utf-8")
+        if "MicroSQl-LLM" in worker_text:
+            errors.append("worker.js still contains legacy typo 'MicroSQl-LLM'.")
+        for marker in ("pyodide", "numpy", "space_runner.py", "micro_sql_llm.npz", "daoud88/MicroSQL-LLM"):
+            if marker not in worker_text:
+                errors.append(f"worker.js missing required Pyodide runtime marker: {marker!r}")
+
+    # 3. Validate local Gradio requirements.txt
     req_path = space_dir / "requirements.txt"
     parsed_pkgs: list[str] = []
     if req_path.is_file():
@@ -134,7 +158,7 @@ def verify_hf_space(
             if bad in parsed_pkgs:
                 errors.append(f"Space requirements.txt must not require heavy package: {bad}")
 
-    # 3. Validate forbidden files
+    # 4. Validate forbidden files
     file_count = 0
     for f in space_dir.rglob("*"):
         if not f.is_file():
@@ -143,7 +167,20 @@ def verify_hf_space(
         if f.suffix in (".pyc", ".pyo", ".db") or "__pycache__" in f.parts or f.name == ".vault.key":
             errors.append(f"Forbidden file in Space directory: {f}")
 
-    # 4. Syntax check & local hybrid smoke execution of app.py
+    # 5. Syntax check & local hybrid smoke execution of space_runner.py + app.py
+    runner_path = space_dir / "space_runner.py"
+    if runner_path.is_file():
+        runner_src = runner_path.read_text(encoding="utf-8")
+        try:
+            ast.parse(runner_src, filename=str(runner_path))
+        except SyntaxError as exc:
+            errors.append(f"Syntax error in space_runner.py: {exc}")
+        if "MicroSQl-LLM" in runner_src:
+            errors.append("space_runner.py still contains legacy typo 'MicroSQl-LLM'.")
+        for forbidden_imp in ("import gradio", "from gradio", "import huggingface_hub", "from huggingface_hub"):
+            if forbidden_imp in runner_src:
+                errors.append(f"space_runner.py must stay Pyodide-compatible (found {forbidden_imp!r}).")
+
     app_path = space_dir / "app.py"
     if app_path.is_file():
         src = app_path.read_text(encoding="utf-8")
@@ -185,8 +222,10 @@ def verify_hf_space(
 
     return {
         "valid": len(errors) == 0,
+        "sdk": "static",
         "space_dir": str(space_dir),
         "file_count": file_count,
+        "static_upload_files": list(STATIC_UPLOAD_FILES),
         "requirements": parsed_pkgs,
         "smoke": smoke,
         "errors": errors,
@@ -223,7 +262,7 @@ def upload_space_to_hub(
     api.create_repo(
         repo_id=repo_id,
         repo_type="space",
-        space_sdk="gradio",
+        space_sdk="static",
         private=private,
         exist_ok=True,
     )
@@ -231,17 +270,21 @@ def upload_space_to_hub(
         repo_id=repo_id,
         folder_path=str(space_dir),
         repo_type="space",
+        allow_patterns=list(STATIC_UPLOAD_FILES),
         ignore_patterns=["**/__pycache__/**", "*.pyc", "*.pyo"],
-        commit_message="Publish MicroSQL-LM-4.0M-INT8-v2 Gradio demo Space",
+        commit_message="Publish MicroSQL-LM-4.0M-INT8-v2 in-browser Pyodide Static demo Space",
     )
     info = api.space_info(repo_id=repo_id)
+    runtime_stage = getattr(getattr(info, "runtime", None), "stage", None)
     print(
         json.dumps(
             {
                 "uploaded": True,
                 "repo_id": info.id,
+                "sdk": getattr(info, "sdk", None),
                 "sha": info.sha,
                 "private": info.private,
+                "runtime_stage": runtime_stage,
                 "url": f"https://huggingface.co/spaces/{info.id}",
             },
             indent=2,
@@ -251,7 +294,7 @@ def upload_space_to_hub(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Verify and publish the MicroSQL-LM Gradio Space.")
+    parser = argparse.ArgumentParser(description="Verify and publish the MicroSQL-LM Static Pyodide Space.")
     parser.add_argument("--repo-id", default=DEFAULT_SPACE_REPO_ID, help="Hugging Face Space repo ID")
     parser.add_argument("--space-dir", default=str(DEFAULT_SPACE_DIR), help="Local Space directory")
     parser.add_argument("--model-dir", default=str(DEFAULT_MODEL_DIR), help="Local model directory for smoke test")

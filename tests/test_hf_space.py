@@ -1,4 +1,4 @@
-"""Tests for Hugging Face model card widget examples and Gradio demo Space (Fix 4)."""
+"""Tests for Hugging Face model card widget examples and Static Pyodide demo Space (Fix 4)."""
 
 from __future__ import annotations
 
@@ -95,8 +95,11 @@ def test_demo_space_linked_from_model_card_and_both_readmes() -> None:
 
 
 def test_verify_hf_space_and_rejects_broken_copy(tmp_path: Path) -> None:
+    all_files = ("README.md", "index.html", "worker.js", "space_runner.py", "app.py", "requirements.txt")
     report = verify_hf_space(space_dir=SPACE_DIR, model_dir=MODELS_DIR)
     assert report["valid"] is True, report["errors"]
+    assert report["sdk"] == "static"
+    assert report["static_upload_files"] == ["README.md", "index.html", "worker.js", "space_runner.py"]
     assert report["requirements"] == ["gradio", "numpy", "huggingface_hub"]
     assert report["smoke"]["sql"].upper().startswith(("SELECT", "WITH"))
     assert "Status: VALID" in report["smoke"]["validity"]
@@ -105,7 +108,7 @@ def test_verify_hf_space_and_rejects_broken_copy(tmp_path: Path) -> None:
     # Forbidden __pycache__ file should be rejected
     bad_dir = tmp_path / "bad_space"
     bad_dir.mkdir()
-    for fname in ("README.md", "requirements.txt", "app.py"):
+    for fname in all_files:
         (bad_dir / fname).write_text((SPACE_DIR / fname).read_text(encoding="utf-8"), encoding="utf-8")
     pycache = bad_dir / "__pycache__"
     pycache.mkdir()
@@ -114,17 +117,20 @@ def test_verify_hf_space_and_rejects_broken_copy(tmp_path: Path) -> None:
     assert bad_report["valid"] is False
     assert any("Forbidden file" in e for e in bad_report["errors"])
 
-    # Legacy MicroSQl-LLM typo in app.py must be rejected
+    # Legacy MicroSQl-LLM typo in worker.js or app.py must be rejected
     typo_dir = tmp_path / "typo_space"
     typo_dir.mkdir()
-    for fname in ("README.md", "requirements.txt", "app.py"):
+    for fname in all_files:
         content = (SPACE_DIR / fname).read_text(encoding="utf-8")
+        if fname == "worker.js":
+            content = content.replace("daoud88/MicroSQL-LLM", "daoud88/MicroSQl-LLM", 1)
         if fname == "app.py":
             content = content.replace("daoud88/MicroSQL-LLM", "daoud88/MicroSQl-LLM", 1)
         (typo_dir / fname).write_text(content, encoding="utf-8")
     typo_report = verify_hf_space(space_dir=typo_dir, model_dir=MODELS_DIR)
     assert typo_report["valid"] is False
-    assert any("MicroSQl-LLM" in e for e in typo_report["errors"])
+    assert any("worker.js" in e and "MicroSQl-LLM" in e for e in typo_report["errors"])
+    assert any("app.py" in e and "MicroSQl-LLM" in e for e in typo_report["errors"])
 
 
 def test_space_parse_schema_input_variants_and_errors() -> None:

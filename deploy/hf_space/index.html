@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MicroSQL-LM-4.0M-INT8-v2 — In-Browser Multi-Dialect SQL Demo</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --panel-alt: #0f172a;
+      --border: #1e293b;
+      --border-strong: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --code-bg: #070d19;
+      --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top, #172554 0%, var(--bg) 42%);
+      color: var(--text);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 1060px;
+      margin: 0 auto;
+      padding: 28px 20px 56px;
+    }
+
+    header {
+      margin-bottom: 20px;
+    }
+
+    .title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.6rem;
+      letter-spacing: -0.02em;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      border: 1px solid var(--border-strong);
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--accent);
+    }
+
+    .badge-license {
+      background: rgba(34, 197, 94, 0.12);
+      color: #4ade80;
+    }
+
+    .subtitle {
+      margin: 4px 0 10px;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 0.875rem;
+    }
+
+    .links a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    .links a:hover {
+      text-decoration: underline;
+    }
+
+    .status-banner {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 18px;
+    }
+
+    .status-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.875rem;
+      margin-bottom: 8px;
+    }
+
+    .status-dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      margin-right: 8px;
+      background: var(--warn);
+      vertical-align: middle;
+    }
+
+    .status-dot.ready { background: var(--ok); }
+    .status-dot.error { background: var(--err); }
+
+    .progress-track {
+      width: 100%;
+      height: 6px;
+      background: var(--panel-alt);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 4%;
+      background: linear-gradient(90deg, #0ea5e9, #38bdf8, #818cf8);
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 14px;
+    }
+
+    @media (max-width: 720px) {
+      .grid-3, .grid-2 { grid-template-columns: 1fr; }
+    }
+
+    label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    select, textarea {
+      width: 100%;
+      background: var(--code-bg);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 0.92rem;
+      font-family: var(--font-sans);
+      outline: none;
+    }
+
+    textarea {
+      font-family: var(--font-mono);
+      font-size: 0.86rem;
+      resize: vertical;
+    }
+
+    select:focus, textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: #082f49;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 18px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    button.primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    button.primary:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    button.secondary {
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button.secondary:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .hint {
+      color: var(--muted);
+      font-size: 0.8rem;
+    }
+
+    .output-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+
+    pre {
+      margin: 0;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font-family: var(--font-mono);
+      font-size: 0.86rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      min-height: 88px;
+    }
+
+    pre.latency-box {
+      min-height: 88px;
+      display: flex;
+      align-items: center;
+      color: #7dd3fc;
+      font-weight: 600;
+    }
+
+    .examples-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    @media (max-width: 720px) {
+      .examples-grid { grid-template-columns: 1fr; }
+    }
+
+    .example-btn {
+      text-align: left;
+      background: var(--panel-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .example-btn:hover {
+      border-color: var(--accent);
+      background: #172036;
+    }
+
+    .example-meta {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--accent);
+      letter-spacing: 0.05em;
+      margin-bottom: 4px;
+    }
+
+    .example-prompt {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--text);
+    }
+
+    footer {
+      color: var(--muted);
+      font-size: 0.8rem;
+      text-align: center;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-row">
+        <h1>MicroSQL-LM-4.0M-INT8-v2</h1>
+        <span class="badge">Pyodide WebAssembly · Pure NumPy</span>
+        <span class="badge badge-license">Apache-2.0</span>
+      </div>
+      <p class="subtitle">
+        Ultra-compact <strong>4.0M-parameter</strong> multi-dialect SQL model trained from scratch — running the real <code>3.61 MB</code> INT8 weights directly inside your browser (zero server calls after download).
+      </p>
+      <div class="links">
+        <a href="https://huggingface.co/daoud88/MicroSQL-LLM" target="_blank" rel="noopener">Model Card (daoud88/MicroSQL-LLM)</a>
+        <a href="https://github.com/daoudz/MicroSQL-LLM" target="_blank" rel="noopener">MicroSQL-LLM GitHub</a>
+        <a href="https://github.com/daoudz/SQL-Studio" target="_blank" rel="noopener">SQL-Studio IDE</a>
+      </div>
+    </header>
+
+    <div class="status-banner" id="status-banner">
+      <div class="status-top">
+        <div>
+          <span class="status-dot" id="status-dot"></span>
+          <strong id="status-text">Initializing Pyodide runtime...</strong>
+        </div>
+        <span class="hint" id="status-pct">0%</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
+    </div>
+
+    <section class="card">
+      <div class="grid-3">
+        <div>
+          <label for="dialect">Target SQL Dialect</label>
+          <select id="dialect">
+            <option value="mssql" selected>mssql (SQL Server / T-SQL)</option>
+            <option value="oracle">oracle</option>
+            <option value="teradata">teradata</option>
+            <option value="mysql">mysql</option>
+            <option value="sqlite">sqlite</option>
+          </select>
+        </div>
+        <div>
+          <label for="task">Task</label>
+          <select id="task">
+            <option value="generate" selected>generate</option>
+            <option value="validate">validate</option>
+            <option value="review">review</option>
+            <option value="optimize">optimize</option>
+            <option value="understand">understand</option>
+            <option value="translate">translate</option>
+          </select>
+        </div>
+        <div>
+          <label for="mode">Inference Mode</label>
+          <select id="mode">
+            <option value="hybrid" selected>hybrid (neural + AST grounding)</option>
+            <option value="neural">neural (pure NumPy weights only)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="prompt">Prompt or SQL Query</label>
+        <textarea id="prompt" rows="3" placeholder="Top 5 completed orders by total amount, highest first">Top 5 completed orders by total amount, highest first</textarea>
+      </div>
+
+      <div class="field">
+        <label for="schema">Schema (Optional — compact table(col1,col2) or JSON)</label>
+        <textarea id="schema" rows="2" placeholder="orders(order_id,customer_id,status,total_amount,order_date)">orders(order_id,customer_id,status,total_amount,order_date)</textarea>
+      </div>
+
+      <div class="actions">
+        <button id="run-btn" class="primary" disabled>Run MicroSQL-LM</button>
+        <span class="hint">Shortcut: Ctrl + Enter (Cmd + Enter on macOS)</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="field">
+        <div class="output-header">
+          <label for="sql-output" style="margin:0;">SQL Output</label>
+          <button id="copy-btn" class="secondary" type="button">Copy SQL</button>
+        </div>
+        <pre><code id="sql-output">Waiting for model initialization...</code></pre>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label for="validity-output">Validity &amp; Diagnostics</label>
+          <pre id="validity-output">—</pre>
+        </div>
+        <div>
+          <label for="latency-output">Latency</label>
+          <pre id="latency-output" class="latency-box">—</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <label style="margin-bottom:10px;">One-Click Examples</label>
+      <div class="examples-grid" id="examples-grid"></div>
+    </section>
+
+    <footer>
+      Drafting aid only — always validate generated SQL against live schemas before running. Weights &amp; code: Apache-2.0. Local Gradio option: <code>python deploy/hf_space/app.py</code>.
+    </footer>
+  </div>
+
+  <script>
+    "use strict";
+
+    const EXAMPLES = [
+      {
+        title: "MSSQL · Generate",
+        dialect: "mssql",
+        task: "generate",
+        prompt: "Top 5 completed orders by total amount, highest first",
+        schema: "orders(order_id,customer_id,status,total_amount,order_date)",
+      },
+      {
+        title: "Oracle · Generate (Date Filter)",
+        dialect: "oracle",
+        task: "generate",
+        prompt: "Count orders placed in December 2025",
+        schema: "orders(order_id,status,order_date)",
+      },
+      {
+        title: "MySQL · Generate (Group By)",
+        dialect: "mysql",
+        task: "generate",
+        prompt: "Number of orders per status",
+        schema: "orders(order_id,status)",
+      },
+      {
+        title: "Oracle · Validate",
+        dialect: "oracle",
+        task: "validate",
+        prompt: "SELECT order_id FROM orders LIMIT 5",
+        schema: "orders(order_id,status)",
+      },
+      {
+        title: "MSSQL · Optimize",
+        dialect: "mssql",
+        task: "optimize",
+        prompt: "SELECT * FROM orders WHERE YEAR(order_date) = 2025",
+        schema: "orders(order_id,customer_id,status,total_amount,order_date)",
+      },
+      {
+        title: "MSSQL → Oracle · Translate",
+        dialect: "oracle",
+        task: "translate",
+        prompt: "SELECT TOP (5) order_id, total_amount FROM orders ORDER BY total_amount DESC",
+        schema: "orders(order_id,total_amount)",
+      },
+    ];
+
+    const statusDot = document.getElementById("status-dot");
+    const statusText = document.getElementById("status-text");
+    const statusPct = document.getElementById("status-pct");
+    const progressFill = document.getElementById("progress-fill");
+    const dialectEl = document.getElementById("dialect");
+    const taskEl = document.getElementById("task");
+    const modeEl = document.getElementById("mode");
+    const promptEl = document.getElementById("prompt");
+    const schemaEl = document.getElementById("schema");
+    const runBtn = document.getElementById("run-btn");
+    const copyBtn = document.getElementById("copy-btn");
+    const sqlOut = document.getElementById("sql-output");
+    const validityOut = document.getElementById("validity-output");
+    const latencyOut = document.getElementById("latency-output");
+    const examplesGrid = document.getElementById("examples-grid");
+
+    let isReady = false;
+    let isRunning = false;
+    let nextReqId = 1;
+
+    const worker = new Worker("./worker.js");
+
+    function updateStatus(stage, message, progress) {
+      statusText.textContent = message;
+      const pct = Math.max(0, Math.min(100, Number(progress || 0)));
+      statusPct.textContent = `${pct}%`;
+      progressFill.style.width = `${pct}%`;
+      statusDot.className = "status-dot";
+      if (stage === "ready") {
+        statusDot.classList.add("ready");
+        isReady = true;
+        runBtn.disabled = false;
+        if (sqlOut.textContent === "Waiting for model initialization...") {
+          sqlOut.textContent = "Ready. Click 'Run MicroSQL-LM' or pick an example below.";
+        }
+      } else if (stage === "error") {
+        statusDot.classList.add("error");
+        isReady = false;
+        runBtn.disabled = true;
+        sqlOut.textContent = message;
+      }
+    }
+
+    function runInference() {
+      if (!isReady || isRunning) return;
+      isRunning = true;
+      runBtn.disabled = true;
+      runBtn.textContent = "Running...";
+      sqlOut.textContent = "Generating...";
+      validityOut.textContent = "Evaluating...";
+      latencyOut.textContent = "…";
+
+      worker.postMessage({
+        type: "run",
+        id: nextReqId++,
+        dialect: dialectEl.value,
+        task: taskEl.value,
+        mode: modeEl.value,
+        prompt: promptEl.value,
+        schema: schemaEl.value,
+      });
+    }
+
+    worker.onmessage = (event) => {
+      const msg = event.data || {};
+      if (msg.type === "status") {
+        updateStatus(msg.stage, msg.message, msg.progress);
+        return;
+      }
+      if (msg.type === "result") {
+        isRunning = false;
+        runBtn.disabled = !isReady;
+        runBtn.textContent = "Run MicroSQL-LM";
+        if (msg.ok) {
+          sqlOut.textContent = msg.sql || "(empty output)";
+          validityOut.textContent = msg.validity || "—";
+          latencyOut.textContent = msg.latency || "—";
+        } else {
+          sqlOut.textContent = "";
+          validityOut.textContent = `ERROR: ${msg.error}`;
+          latencyOut.textContent = "—";
+        }
+      }
+    };
+
+    worker.onerror = (err) => {
+      updateStatus("error", `Worker error: ${err.message || err}`, 0);
+    };
+
+    runBtn.addEventListener("click", runInference);
+
+    promptEl.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        runInference();
+      }
+    });
+
+    copyBtn.addEventListener("click", async () => {
+      const text = sqlOut.textContent || "";
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        copyBtn.textContent = "Copied!";
+        setTimeout(() => { copyBtn.textContent = "Copy SQL"; }, 1400);
+      } catch (_err) {
+        copyBtn.textContent = "Copy failed";
+        setTimeout(() => { copyBtn.textContent = "Copy SQL"; }, 1400);
+      }
+    });
+
+    for (const ex of EXAMPLES) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "example-btn";
+      const meta = document.createElement("div");
+      meta.className = "example-meta";
+      meta.textContent = ex.title;
+      const body = document.createElement("div");
+      body.className = "example-prompt";
+      body.textContent = ex.prompt;
+      btn.appendChild(meta);
+      btn.appendChild(body);
+      btn.addEventListener("click", () => {
+        dialectEl.value = ex.dialect;
+        taskEl.value = ex.task;
+        promptEl.value = ex.prompt;
+        schemaEl.value = ex.schema;
+        if (isReady) {
+          runInference();
+        }
+      });
+      examplesGrid.appendChild(btn);
+    }
+
+    worker.postMessage({ type: "init" });
+  </script>
+</body>
+</html>

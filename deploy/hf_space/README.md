@@ -3,10 +3,8 @@ title: MicroSQL-LM Demo
 emoji: 🗄️
 colorFrom: blue
 colorTo: indigo
-sdk: gradio
-sdk_version: 5.50.0
-app_file: app.py
-suggested_hardware: cpu-basic
+sdk: static
+app_file: index.html
 license: apache-2.0
 models:
   - daoud88/MicroSQL-LLM
@@ -16,7 +14,12 @@ pinned: false
 
 # MicroSQL-LM-4.0M-INT8-v2 Demo (`daoud88/microsql-lm-demo`)
 
-Interactive CPU-only demo of **[`daoud88/MicroSQL-LLM`](https://huggingface.co/daoud88/MicroSQL-LLM)** (`MicroSQL-LM-4.0M-INT8-v2`, `4.0M` parameters, `3.61 MB` INT8 pure-NumPy runtime) running `MicroSQLClient.from_hub("daoud88/MicroSQL-LLM", mode="hybrid")`.
+Interactive **in-browser Pyodide (WebAssembly)** demo of **[`daoud88/MicroSQL-LLM`](https://huggingface.co/daoud88/MicroSQL-LLM)** (`MicroSQL-LM-4.0M-INT8-v2`, `4.0M` parameters trained from scratch, `3.61 MB` INT8 pure-NumPy runtime).
+
+- Runs **100% client-side in your browser** via a Web Worker + Pyodide + NumPy — zero server GPU/CPU cost and zero install.
+- Fetches the real `micro_sql_llm.npz`, `config.json`, `tokenizer.json`, `micro_llm/`, and `sql_engine/` directly from [`daoud88/MicroSQL-LLM`](https://huggingface.co/daoud88/MicroSQL-LLM) on startup.
+- Supports both **`hybrid`** mode (neural Transformer + deterministic AST grounding/validation) and **`neural`** mode (pure NumPy Transformer weights only) across **MSSQL**, **Oracle**, **Teradata**, **MySQL**, and **SQLite**.
+- A local Python Gradio equivalent is also included in the source repositories (`python deploy/hf_space/app.py`).
 
 - **Model Card & Weights (`.npz` + `.gguf`):** [huggingface.co/daoud88/MicroSQL-LLM](https://huggingface.co/daoud88/MicroSQL-LLM)
 - **Standalone Model Repository:** [github.com/daoudz/MicroSQL-LLM](https://github.com/daoudz/MicroSQL-LLM)

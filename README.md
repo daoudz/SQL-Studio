@@ -14,7 +14,7 @@
 | **Supported Engines** | Oracle, Teradata, Microsoft SQL Server (MSSQL), MySQL, SQLite |
 | **Local AI Backend** | **`MicroSQL-LM-4.0M-INT8-v2`** *(trained from scratch — no base model)* — `4,005,136` params, `3.61 MB` INT8 `.npz` / `4.12 MB` `Q8_0` GGUF v3 |
 | **Hugging Face Model Hub** | [huggingface.co/daoud88/MicroSQL-LLM](https://huggingface.co/daoud88/MicroSQL-LLM) *(repository is `MicroSQL-LLM`; checkpoint is `MicroSQL-LM-4.0M-INT8-v2`)* |
-| **Interactive Demo Space** | [huggingface.co/spaces/daoud88/microsql-lm-demo](https://huggingface.co/spaces/daoud88/microsql-lm-demo) *(Gradio CPU Basic — pure-NumPy hybrid runtime; source in [`deploy/hf_space/`](deploy/hf_space/))* |
+| **Interactive Demo Space** | [huggingface.co/spaces/daoud88/microsql-lm-demo](https://huggingface.co/spaces/daoud88/microsql-lm-demo) *(In-Browser Pyodide Pure-NumPy Static Space — zero install; local Gradio in [`deploy/hf_space/app.py`](deploy/hf_space/app.py))* |
 | **Deployment Modes** | Web IDE + REST API, Pure-NumPy Python SDK/CLI, OpenAI `/v1` server, **Ollama**, **LM Studio** |
 | **Demo Database** | Auto-seeded 12-table, `39,155`-row ERP/Finance multi-dialect sandbox (`0` FK errors) |
 | **Automated Tests** | `72` pytest tests passing (LLM, SQL engine, DB connectors, autonomous agent, API, portability) |
