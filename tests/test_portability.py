@@ -418,3 +418,51 @@ def test_gguf_export_binary_verification_and_modelfile(tmp_path: Path) -> None:
     assert "micro_sql_llm.gguf" in deploy_text
     assert "TEMPLATE" in deploy_text
     assert 'PARAMETER stop "<|eos|>"' in deploy_text
+
+
+def test_huggingface_root_layout_from_hub_and_bundle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import types
+
+    from scripts.publish_to_huggingface import prepare_hf_bundle, verify_hf_bundle
+
+    staging = tmp_path / "hf_bundle"
+    prepare_hf_bundle(staging)
+    report = verify_hf_bundle(staging)
+    assert report["valid"] is True, report["errors"]
+    assert report["gguf_valid"] is True
+    assert report["total_mb"] < 20.0
+
+    # Verify root Ollama-on-Hub files and relative paths
+    assert "<|task:generate|>" in (staging / "template").read_text(encoding="utf-8")
+    params = json.loads((staging / "params").read_text(encoding="utf-8"))
+    assert params["num_ctx"] == 256
+    assert "<|eos|>" in params["stop"]
+    assert "FROM ./micro_sql_llm.gguf" in (staging / "Modelfile").read_text(encoding="utf-8")
+    for dialect in ("oracle", "teradata", "mssql", "mysql"):
+        mf_txt = (staging / "deploy" / f"Modelfile.{dialect}").read_text(encoding="utf-8")
+        assert "FROM ../micro_sql_llm.gguf" in mf_txt
+        assert f"<|dialect:{dialect}|>" in mf_txt
+
+    # Verify from_pretrained works on root layout AND repo-root layout (models/ subdir)
+    root_client = MicroSQLClient.from_pretrained(staging, mode="hybrid")
+    assert root_client.generate("top 3 orders in 2025", dialect="oracle")["validation"]["valid"] is True
+    repo_root_client = MicroSQLClient.from_pretrained(REPO_ROOT, mode="neural")
+    assert repo_root_client.analyze("SELECT TOP 5 order_id FROM orders WITH (NOLOCK)")["predicted_dialect"] == "mssql"
+
+    # Verify from_hub() + CLI --hub using a mocked huggingface_hub module
+    captured: dict[str, object] = {}
+
+    def _fake_snapshot_download(**kwargs: object) -> str:
+        captured.update(kwargs)
+        return str(staging)
+
+    fake_hf = types.ModuleType("huggingface_hub")
+    fake_hf.snapshot_download = _fake_snapshot_download  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hf)
+
+    hub_client = MicroSQLClient.from_hub("daoud88/MicroSQl-LLM", mode="hybrid")
+    assert captured["repo_id"] == "daoud88/MicroSQl-LLM"
+    assert "FETCH FIRST 5 ROWS ONLY" in hub_client.generate("top 5 orders in 2025", dialect="oracle")["sql"].upper()
+    assert sdk_main(["--hub", "daoud88/MicroSQl-LLM", "--mode", "neural", "--json", "info"]) == 0

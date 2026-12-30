@@ -80,6 +80,8 @@ class MicroSQLInferenceEngine:
     @classmethod
     def load(cls, model_dir: str | Path) -> MicroSQLInferenceEngine:
         mdir = Path(model_dir)
+        if not (mdir / "config.json").exists() and (mdir / "models" / "config.json").exists():
+            mdir = mdir / "models"
         cfg = MicroSQLConfig.load(mdir / "config.json")
         tok = MicroSQLTokenizer.load(mdir / "tokenizer.json")
         npz_path = mdir / "micro_sql_llm.npz"

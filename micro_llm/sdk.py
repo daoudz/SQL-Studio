@@ -65,6 +65,38 @@ class MicroSQLClient:
         """Convenience alias matching standard ML SDK conventions."""
         return cls(model_dir=model_dir, mode=mode)
 
+    @classmethod
+    def from_hub(
+        cls,
+        repo_id: str = "daoud88/MicroSQl-LLM",
+        mode: str = "hybrid",
+        revision: str | None = None,
+        cache_dir: str | Path | None = None,
+        token: str | bool | None = None,
+    ) -> MicroSQLClient:
+        """Download MicroSQL-LM weights from Hugging Face Hub and load in pure NumPy."""
+        try:
+            from huggingface_hub import snapshot_download
+        except ImportError as exc:
+            raise RuntimeError(
+                "huggingface_hub is required for from_hub(). Install it via: pip install huggingface_hub"
+            ) from exc
+
+        local_dir = snapshot_download(
+            repo_id=repo_id,
+            revision=revision,
+            cache_dir=str(cache_dir) if cache_dir is not None else None,
+            token=token,
+            allow_patterns=[
+                "config.json",
+                "tokenizer.json",
+                "micro_sql_llm.npz",
+                "training_metrics.json",
+                "models/*",
+            ],
+        )
+        return cls(model_dir=local_dir, mode=mode)
+
     def model_info(self) -> dict[str, Any]:
         """Return model architecture, quantization footprint, and runtime metadata."""
         info = self.engine.model_info()
@@ -324,6 +356,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         description="Standalone Pure-NumPy CLI for MicroSQL-LM (generate, understand, review, optimize, translate, validate, analyze).",
     )
     parser.add_argument("--model-dir", default=str(DEFAULT_MODEL_DIR), help="Path to models/ directory")
+    parser.add_argument("--hub", default=None, help="Hugging Face Hub repo ID (e.g. daoud88/MicroSQl-LLM)")
     parser.add_argument("--mode", choices=["hybrid", "neural"], default="hybrid", help="Inference mode (hybrid or pure neural)")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured JSON output")
 
@@ -377,7 +410,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
-    client = MicroSQLClient(model_dir=args.model_dir, mode=args.mode)
+    if args.hub:
+        client = MicroSQLClient.from_hub(args.hub, mode=args.mode)
+    else:
+        client = MicroSQLClient(model_dir=args.model_dir, mode=args.mode)
 
     if args.command == "info":
         result = client.model_info()
