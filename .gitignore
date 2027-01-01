@@ -37,5 +37,10 @@ data/hf_cache/*.jsonl
 # Re-download anytime via: python -m micro_llm.execution_eval
 data/eval_cache/
 
+# Generated execution-verified synthetic training datasets (reproducible via python -m data_gen.pipeline)
+data/generated/*.jsonl
+data/generated/*.db
+!data/generated/manifest.json
+
 # Standalone MicroSQL-LLM sub-project checkout (published to separate repo)
 /MicroSQL-LLM/
