@@ -229,7 +229,8 @@ model-index:
 | `template`, `params` | Official Hugging Face Ollama-on-Hub chat template & default inference parameters |
 | `Modelfile`, `deploy/Modelfile.*` | Local Ollama Modelfiles (default `mssql` + `oracle`, `teradata`, `mssql`, `mysql`) |
 | `deploy/lmstudio-preset.json` | Recommended LM Studio context, sampling, stop-token & prompt template preset |
-| `micro_llm/`, `sql_engine/` | Standalone Python SDK (`MicroSQLClient`), torch-free held-out evaluator (`micro_llm.evaluate`), OpenAI `/v1` server, GGUF exporter & AST engine |
+| `micro_llm/`, `sql_engine/` | Standalone Python SDK (`MicroSQLClient`), Context Pack v1, deterministic repair loop & abstain gate, offline workflows (`PR review`, `Oracle<->Teradata migration`, `EXPLAIN` explainer), torch-free held-out evaluator (`micro_llm.evaluate`), OpenAI `/v1` server, GGUF exporter, hardened validator, Oracle & Teradata packs & AST engine |
+| `evals/` | `51`-case multi-dialect team golden-query harness, deterministic 8-table SQLite fixture DB, baseline metrics & CI regression gate |
 | `training_metrics.json`, `baseline_*.json`, `dataset_manifest.json`, `frozen_eval.json` | Verified 3-stage benchmarks, 7-repo SHA-256 zero-leakage dataset provenance & frozen held-out eval set (`300` gen + `1,500` cls/val) |
 | `docs/TRAINING_LOG_REPORT.md` | Complete Cycle 1–4 / Epoch 1–14 training log & qualitative SQL probes |
 | `docs/USAGE_AND_DEPLOYMENT_GUIDE.md` | Full deployment guide for Hugging Face, Ollama, LM Studio, Python, Node.js, LangChain & LlamaIndex |
@@ -396,6 +397,29 @@ Evaluated in pure-neural mode (`MicroSQLInferenceEngine`, greedy `temperature=0.
 python -m micro_llm.public_datasets --cache-dir data/hf_cache
 python -m micro_llm.execution_eval --dataset birdsql/bird_mini_dev --model-dir . --manifest data/hf_cache/dataset_manifest.json --limit 500
 python -m micro_llm.execution_eval --dataset kaggledbqa --model-dir . --manifest data/hf_cache/dataset_manifest.json
+```
+
+### Team Golden-Query Eval & Guardrails (Hybrid Mode, Fixture DB)
+
+Evaluated in **hybrid mode** (`MicroSQLClient(mode="hybrid")` — Context Pack v1 + pure-NumPy neural inference + hardened validator + deterministic-first repair loop + confidence/abstain gate) via [`evals/runner.py`](evals/runner.py) against the deterministic 8-table SQLite fixture database ([`evals/fixture_db.py`](evals/fixture_db.py)). Oracle and Teradata executable queries (including Oracle CTE + `LEFT JOIN` `MERGE`-staging reads) are transpiled to SQLite via `transpile_sql` for execution comparison; non-SQLite constructs (Oracle `CONNECT BY`, `PIVOT`; Teradata `SAMPLE`, `CREATE VOLATILE TABLE`) are evaluated by strict parse+schema+construct match only.
+
+| Slice | Cases (Exec / Ans) | Execution Match | Valid-Execution Rate | Parse & Schema Match | Abstain Rate | Abstain Precision | Avg Latency |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Overall (`51` cases)** | `43 / 47` | **83.72%** (`36/43`) | **100.00%** (`43/43`) | **100.00%** (`47/47`) | 7.84% (`4/51`) | **100.00%** (`4/4`) | 125.28 ms |
+| Oracle (`22` cases) | `18 / 20` | **88.89%** (`16/18`) | 100.00% (`18/18`) | 100.00% (`20/20`) | 9.09% (`2/22`) | 100.00% (`2/2`) | 140.63 ms |
+| Teradata (`22` cases) | `18 / 20` | **83.33%** (`15/18`) | 100.00% (`18/18`) | 100.00% (`20/20`) | 9.09% (`2/22`) | 100.00% (`2/2`) | 115.58 ms |
+| MSSQL (`3` cases) | `3 / 3` | **66.67%** (`2/3`) | 100.00% (`3/3`) | 100.00% (`3/3`) | 0.00% (`0/3`) | — | 117.06 ms |
+| MySQL (`2` cases) | `2 / 2` | **100.00%** (`2/2`) | 100.00% (`2/2`) | 100.00% (`2/2`) | 0.00% (`0/2`) | — | 95.19 ms |
+| SQLite (`2` cases) | `2 / 2` | **50.00%** (`1/2`) | 100.00% (`2/2`) | 100.00% (`2/2`) | 0.00% (`0/2`) | — | 105.47 ms |
+| *Complexity: `basic`* | `13 / 13` | **92.31%** (`12/13`) | 100.00% | 100.00% | 13.33% (`2/15`) | 100.00% (`2/2`) | 118.62 ms |
+| *Complexity: `join`* | `11 / 11` | **81.82%** (`9/11`) | 100.00% | 100.00% | 0.00% (`0/11`) | — | 125.92 ms |
+| *Complexity: `date`* | `12 / 12` | **91.67%** (`11/12`) | 100.00% | 100.00% | 14.29% (`2/14`) | 100.00% (`2/2`) | 131.41 ms |
+| *Complexity: `analytic`* | `7 / 11` | **57.14%** (`4/7`) | 100.00% | 100.00% | 0.00% (`0/11`) | — | 125.90 ms |
+
+*Definitions & scope note: **Execution Match** measures exact multiset result equality (order-sensitive when gold has a top-level `ORDER BY`) on self-authored, in-scope enterprise fixture queries in **hybrid mode** — it is a regression gate and is **not** comparable to open-domain pure-neural BIRD/KaggleDBQA execution accuracy (reported separately above at `0.00%`). **Abstain Precision** is the fraction of abstained requests that belonged to the unanswerable/ambiguous calibration set (`expect_abstain=True`). **CI Regression Gate** (`evals/baseline_metrics.json`) blocks merges if execution match drops >1.0 percentage point or any Prompt-0 regression returns (`6/6` Prompt-0 checks passing).*
+
+```bash
+python -m evals.runner --mode hybrid --ci-gate
 ```
 
 ### Reproduce These Numbers
@@ -687,9 +711,11 @@ def prepare_hf_bundle(staging_dir: Path) -> None:
         )
     shutil.copy2(REPO_ROOT / "deploy" / "lmstudio-preset.json", deploy_dst / "lmstudio-preset.json")
 
-    # 4. Embedded pure-NumPy runtime & SQL engine
+    # 4. Embedded pure-NumPy runtime, SQL engine & team eval harness
     _copy_py_package(REPO_ROOT / "micro_llm", staging_dir / "micro_llm")
     _copy_py_package(REPO_ROOT / "sql_engine", staging_dir / "sql_engine")
+    _copy_py_package(REPO_ROOT / "evals", staging_dir / "evals")
+    shutil.copy2(REPO_ROOT / "evals" / "baseline_metrics.json", staging_dir / "evals" / "baseline_metrics.json")
 
     # 5. License, packaging & documentation
     shutil.copy2(REPO_ROOT / "LICENSE", staging_dir / "LICENSE")
@@ -971,7 +997,7 @@ def upload_to_hub(
         folder_path=str(staging_dir),
         repo_type="model",
         ignore_patterns=["**/__pycache__/**", "*.pyc", "*.pyo"],
-        commit_message="Publish MicroSQL-LM-4.0M-INT8-v2 (INT8 NumPy + GGUF v3 Q8_0 for Ollama & LM Studio + SDK & docs)",
+        commit_message="Update MicroSQL-LM-4.0M-INT8-v2 (Prompts 0-7: validator hardening, Context Pack v1, repair/abstain, Oracle & Teradata packs, eval harness & workflows)",
     )
     info = api.model_info(repo_id=repo_id)
     siblings = sorted(s.rfilename for s in (info.siblings or []))

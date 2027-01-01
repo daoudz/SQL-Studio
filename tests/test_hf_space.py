@@ -361,3 +361,67 @@ def test_space_hub_bootstrap_and_from_hub_loading(
     assert "FETCH FIRST 5 ROWS ONLY" in sql_out.upper()
     assert "Status: VALID" in val_out
     assert "ms" in lat_out
+
+
+def test_pyodide_worker_runtime_files_isolated_import_and_run(tmp_path: Path) -> None:
+    """Prove worker.js RUNTIME_FILES alone can run hybrid MicroSQLClient with zero missing imports."""
+    import re
+    import shutil
+    import subprocess
+
+    worker_text = (SPACE_DIR / "worker.js").read_text(encoding="utf-8")
+    m = re.search(r"const RUNTIME_FILES\s*=\s*\[([\s\S]*?)\];", worker_text)
+    assert m is not None, "RUNTIME_FILES array not found in worker.js"
+    runtime_files = re.findall(r'"([^"]+)"', m.group(1))
+
+    for required in (
+        "micro_llm/context_pack.py",
+        "micro_llm/repair.py",
+        "micro_llm/workflows.py",
+        "sql_engine/oracle_pack.py",
+        "sql_engine/teradata_pack.py",
+    ):
+        assert required in runtime_files, f"Missing {required} from worker.js RUNTIME_FILES"
+
+    iso_root = tmp_path / "pyodide_workspace"
+    iso_models = iso_root / "models"
+    iso_models.mkdir(parents=True)
+    for model_name in ("config.json", "tokenizer.json", "micro_sql_llm.npz"):
+        shutil.copy2(MODELS_DIR / model_name, iso_models / model_name)
+    shutil.copy2(SPACE_DIR / "space_runner.py", iso_root / "space_runner.py")
+
+    for rel in runtime_files:
+        src = REPO_ROOT / rel
+        assert src.is_file(), f"worker.js lists nonexistent file: {rel}"
+        dst = iso_root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+
+    probe_code = (
+        "import json, space_runner\n"
+        "from micro_llm.sdk import MicroSQLClient\n"
+        "client = MicroSQLClient(model_dir='models', mode='hybrid')\n"
+        "sql, validity, latency = space_runner.run_task(\n"
+        "    dialect='teradata', task='generate',\n"
+        "    prompt='Total sales by month in 2025',\n"
+        "    schema_text='sales(sale_id,sale_date,amount)',\n"
+        "    client=client,\n"
+        ")\n"
+        "print(json.dumps({'sql': sql, 'validity': validity, 'latency': latency}))\n"
+    )
+    env = {**os.environ, "PYTHONPATH": str(iso_root)}
+    cp = subprocess.run(
+        [sys.executable, "-c", probe_code],
+        cwd=str(iso_root),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cp.returncode == 0, f"Isolated Pyodide runtime failed:\nSTDOUT:{cp.stdout}\nSTDERR:{cp.stderr}"
+    import json
+
+    out = json.loads(cp.stdout)
+    assert "TRUNC(" in out["sql"].upper()
+    assert "DATE_FORMAT" not in out["sql"].upper()
+    assert "Status: VALID" in out["validity"]

@@ -15,9 +15,12 @@ const MODEL_FILES = [
 const RUNTIME_FILES = [
   "micro_llm/__init__.py",
   "micro_llm/config.py",
+  "micro_llm/context_pack.py",
   "micro_llm/tokenizer.py",
   "micro_llm/inference.py",
+  "micro_llm/repair.py",
   "micro_llm/service.py",
+  "micro_llm/workflows.py",
   "micro_llm/sdk.py",
   "sql_engine/__init__.py",
   "sql_engine/dialects.py",
@@ -26,8 +29,10 @@ const RUNTIME_FILES = [
   "sql_engine/lexer.py",
   "sql_engine/masking.py",
   "sql_engine/optimizer.py",
+  "sql_engine/oracle_pack.py",
   "sql_engine/parser.py",
   "sql_engine/reviewer.py",
+  "sql_engine/teradata_pack.py",
   "sql_engine/transpiler.py",
   "sql_engine/validator.py",
 ];
