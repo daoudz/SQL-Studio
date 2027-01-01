@@ -165,10 +165,43 @@ def detect_dialect(tokens: list[Token], raw_sql: str) -> tuple[SQLDialect, dict[
             scores[dialect] += weight
             signals.append(f"{label}: {h}")
 
+    # Schema/catalog prefix signals (e.g., dbo.Orders -> MSSQL, dbc.TablesV -> Teradata, ALL_TABLES -> Oracle)
+    for idx, t in enumerate(tokens):
+        if idx + 1 < len(tokens) and tokens[idx + 1].value == ".":
+            prefix_u = strip_identifier_quotes(t.value).upper()
+            if prefix_u == "DBO":
+                scores[SQLDialect.MSSQL] += 4.5
+                signals.append("MSSQL default schema prefix: dbo.")
+            elif prefix_u == "DBC":
+                scores[SQLDialect.TERADATA] += 4.5
+                signals.append("Teradata data dictionary prefix: dbc.")
+            elif prefix_u in ("SYS", "SYSTEM") and idx + 2 < len(tokens):
+                next_u = strip_identifier_quotes(tokens[idx + 2].value).upper()
+                if next_u.startswith(("ALL_", "DBA_", "USER_", "V$")):
+                    scores[SQLDialect.ORACLE] += 4.0
+                    signals.append(f"Oracle data dictionary object: {prefix_u}.{next_u}")
+        if t.type in (TokenType.IDENTIFIER, TokenType.QUOTED_IDENT):
+            name_u = strip_identifier_quotes(t.value).upper()
+            if name_u in {
+                "ALL_TABLES", "ALL_TAB_COLUMNS", "ALL_CONSTRAINTS", "ALL_SYNONYMS",
+                "ALL_PART_KEY_COLUMNS", "USER_TABLES", "DBA_TABLES", "V$SESSION", "V$SQL",
+            }:
+                scores[SQLDialect.ORACLE] += 4.0
+                signals.append(f"Oracle data dictionary view: {name_u}")
+
     # Secondary markers
     if "TOP" in token_set:
-        scores[SQLDialect.MSSQL] += 1.5
-        scores[SQLDialect.TERADATA] += 1.5
+        has_paren_top = any(
+            tokens[i].upper == "TOP" and i + 1 < len(tokens) and tokens[i + 1].value == "("
+            for i in range(len(tokens))
+        )
+        if has_paren_top:
+            scores[SQLDialect.MSSQL] += 2.5
+            scores[SQLDialect.TERADATA] += 0.5
+            signals.append("MSSQL parenthesized TOP (N)")
+        else:
+            scores[SQLDialect.MSSQL] += 1.6
+            scores[SQLDialect.TERADATA] += 1.4
     if "LIMIT" in token_set:
         scores[SQLDialect.MYSQL] += 1.8
         scores[SQLDialect.SQLITE] += 1.2

@@ -86,6 +86,45 @@ def _rewrite_qualify_to_cte(masked_sql: str) -> tuple[str, bool]:
     rest_part = masked_sql[from_tok.start : qualify_tok.start].rstrip()
     outer_tail = f"\n{trailing}" if trailing else ""
 
+    # Preserve exact outer projection columns instead of leaking synthetic _rn via SELECT *
+    outer_proj = "*"
+    proj_body = re.sub(
+        r"^\s*(?:SELECT|SEL)\s+(?:DISTINCT\s+)?(?:TOP\s*(?:\(\d+\)|\d+)\s+)?",
+        "",
+        select_part,
+        count=1,
+        flags=re.IGNORECASE,
+    ).strip()
+    if proj_body and "*" not in proj_body:
+        out_cols: list[str] = []
+        ok_cols = True
+        depth = 0
+        buf: list[str] = []
+        parts: list[str] = []
+        for ch in proj_body:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth = max(0, depth - 1)
+            if ch == "," and depth == 0:
+                parts.append("".join(buf).strip())
+                buf = []
+            else:
+                buf.append(ch)
+        if buf:
+            parts.append("".join(buf).strip())
+        for part in parts:
+            as_m = re.search(r"\bAS\s+([A-Za-z_\"`\[\]][\w\"`\[\]]*)\s*$", part, re.IGNORECASE)
+            if as_m:
+                out_cols.append(as_m.group(1))
+            elif re.match(r"^(?:[A-Za-z_]\w*\.)?([A-Za-z_]\w*)$", part):
+                out_cols.append(part.split(".")[-1])
+            else:
+                ok_cols = False
+                break
+        if ok_cols and out_cols:
+            outer_proj = ", ".join(out_cols)
+
     if cte_prefix and re.match(r"^WITH\b", cte_prefix, re.IGNORECASE):
         # Append _ranked_cte to existing WITH clause instead of nesting WITH
         cte_sql = (
@@ -94,7 +133,7 @@ def _rewrite_qualify_to_cte(masked_sql: str) -> tuple[str, bool]:
             f"  {select_part}, {win_expr} AS _rn\n"
             f"  {rest_part}\n"
             f")\n"
-            f"SELECT * FROM _ranked_cte WHERE _rn {op} {num}{outer_tail}"
+            f"SELECT {outer_proj} FROM _ranked_cte WHERE _rn {op} {num}{outer_tail}"
         )
     else:
         cte_sql = (
@@ -102,7 +141,7 @@ def _rewrite_qualify_to_cte(masked_sql: str) -> tuple[str, bool]:
             f"  {select_part}, {win_expr} AS _rn\n"
             f"  {rest_part}\n"
             f")\n"
-            f"SELECT * FROM _ranked_cte WHERE _rn {op} {num}{outer_tail}"
+            f"SELECT {outer_proj} FROM _ranked_cte WHERE _rn {op} {num}{outer_tail}"
         )
     return cte_sql, True
 
@@ -330,10 +369,82 @@ def transpile_sql(
             )
             notes.append("Converted YEAR(col) to SQLite strftime('%Y', col).")
 
+        # TRUNC(col, 'MM'|'YYYY') -> date(col, 'start of month'|'start of year')
+        def _repl_trunc_unit(m: re.Match[str]) -> str:
+            col = m.group(1)
+            unit_raw = masks.get(m.group(2), "").strip("'\"").upper()
+            if unit_raw in ("MM", "MON", "MONTH"):
+                return f"date({col}, 'start of month')"
+            if unit_raw in ("YYYY", "YY", "YEAR"):
+                return f"date({col}, 'start of year')"
+            return f"date({col})"
+
+        new_out, cnt = re.subn(
+            r"\bTRUNC\s*\(\s*([a-zA-Z_][\w.]*)\s*,\s*(__SQLMASK\d+__)\s*\)",
+            _repl_trunc_unit,
+            out,
+            flags=re.IGNORECASE,
+        )
+        if cnt > 0:
+            out = new_out
+            notes.append("Converted TRUNC(col, unit) to SQLite date(col, 'start of ...').")
+
         # TRUNC(col) -> date(col)
         if re.search(r"\bTRUNC\s*\(\s*([a-zA-Z_][\w.]*)\s*\)", out, re.IGNORECASE):
             out = re.sub(r"\bTRUNC\s*\(\s*([a-zA-Z_][\w.]*)\s*\)", r"date(\1)", out, flags=re.IGNORECASE)
             notes.append("Converted Oracle TRUNC(col) to SQLite date(col).")
+
+        # TO_CHAR(col, 'YYYY-MM') / DATE_FORMAT(col, '%Y-%m') / CONVERT(VARCHAR(7), col, 120) -> strftime('%Y-%m', col)
+        def _repl_ym_fmt(m: re.Match[str]) -> str:
+            col = m.group(1)
+            fmt_raw = masks.get(m.group(2), "").strip("'\"").lower()
+            if fmt_raw in ("yyyy-mm", "%y-%m"):
+                return f"strftime('%Y-%m', {col})"
+            if fmt_raw in ("yyyy", "%y"):
+                return f"strftime('%Y', {col})"
+            return f"strftime('%Y-%m-%d', {col})"
+
+        for fn_pat, label in (
+            (r"\bTO_CHAR\s*\(\s*([a-zA-Z_][\w.]*)\s*,\s*(__SQLMASK\d+__)\s*\)", "TO_CHAR"),
+            (r"\bDATE_FORMAT\s*\(\s*([a-zA-Z_][\w.]*)\s*,\s*(__SQLMASK\d+__)\s*\)", "DATE_FORMAT"),
+        ):
+            new_out, cnt = re.subn(fn_pat, _repl_ym_fmt, out, flags=re.IGNORECASE)
+            if cnt > 0:
+                out = new_out
+                notes.append(f"Converted {label}() to SQLite strftime().")
+
+        new_out, cnt = re.subn(
+            r"\bCONVERT\s*\(\s*VARCHAR\s*\(\s*7\s*\)\s*,\s*([a-zA-Z_][\w.]*)\s*,\s*120\s*\)",
+            r"strftime('%Y-%m', \1)",
+            out,
+            flags=re.IGNORECASE,
+        )
+        if cnt > 0:
+            out = new_out
+            notes.append("Converted MSSQL CONVERT(VARCHAR(7), col, 120) to SQLite strftime('%Y-%m', col).")
+
+        # EXTRACT(YEAR|MONTH|DAY FROM col) -> CAST(strftime(...) AS INTEGER)
+        def _repl_extract(m: re.Match[str]) -> str:
+            part = m.group(1).upper()
+            col = m.group(2)
+            fmt = {"YEAR": "%Y", "MONTH": "%m", "DAY": "%d"}.get(part, "%Y")
+            return f"CAST(strftime('{fmt}', {col}) AS INTEGER)"
+
+        new_out, cnt = re.subn(
+            r"\bEXTRACT\s*\(\s*(YEAR|MONTH|DAY)\s+FROM\s+([a-zA-Z_][\w.]*)\s*\)",
+            _repl_extract,
+            out,
+            flags=re.IGNORECASE,
+        )
+        if cnt > 0:
+            out = new_out
+            notes.append("Converted EXTRACT(part FROM col) to SQLite strftime().")
+
+        # Teradata SAMPLE N -> LIMIT N (integer count)
+        samp_m = re.search(r"\bSAMPLE\s+(\d+)\s*$", out, re.IGNORECASE)
+        if samp_m:
+            out = out[: samp_m.start()].rstrip() + f"\nLIMIT {samp_m.group(1)}"
+            notes.append(f"Converted Teradata SAMPLE {samp_m.group(1)} to SQLite LIMIT {samp_m.group(1)}.")
 
         # Oracle optimizer hints /*+ ... */ -> remove for SQLite
         if "/*+" in out:

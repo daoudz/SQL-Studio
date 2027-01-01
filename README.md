@@ -17,7 +17,7 @@
 | **Interactive Demo Space** | [huggingface.co/spaces/daoud88/microsql-lm-demo](https://huggingface.co/spaces/daoud88/microsql-lm-demo) *(In-Browser Pyodide Pure-NumPy Static Space — zero install; local Gradio in [`deploy/hf_space/app.py`](deploy/hf_space/app.py))* |
 | **Deployment Modes** | Web IDE + REST API, Pure-NumPy Python SDK/CLI, OpenAI `/v1` server, **Ollama**, **LM Studio** |
 | **Demo Database** | Auto-seeded 12-table, `39,155`-row ERP/Finance multi-dialect sandbox (`0` FK errors) |
-| **Automated Tests** | `72` pytest tests passing (LLM, SQL engine, DB connectors, autonomous agent, API, portability) |
+| **Automated Tests** | `128` pytest tests passing (LLM, SQL engine, context pack, repair/abstain, dialect packs, evals, workflows, DB connectors, agent, API, portability) |
 | **License** | **Apache-2.0** (code & model weights — [`LICENSE`](LICENSE)) |
 
 > [!TIP]
@@ -159,6 +159,29 @@ Expected output *(exact same JSON keys and deterministic metric values as [`mode
 
 Trained across **4 cycles / 14 cumulative epochs** (`115,000` cumulative training samples) over **7 public Hugging Face SQL datasets** (`276,346` raw -> `180,233` unique AST-validated rows): `gretelai/synthetic_text_to_sql`, `b-mc2/sql-create-context`, `knowrohit07/know_sql`, `richardr1126/spider-context-instruct`, `richardr1126/spider-context-validation`, `xu3kev/BIRD-SQL-data-train`, and `motherduckdb/duckdb-text2sql-25k`.
 
+### Team Golden-Query Eval & Guardrails (Hybrid Mode, Fixture DB)
+
+Evaluated in **hybrid mode** (`MicroSQLClient(mode="hybrid")` — Context Pack v1 + pure-NumPy neural inference + hardened validator + deterministic-first repair loop + confidence/abstain gate) via [`evals/runner.py`](evals/runner.py) against the deterministic 8-table SQLite fixture database ([`evals/fixture_db.py`](evals/fixture_db.py)). Oracle and Teradata executable queries (including Oracle CTE + `LEFT JOIN` `MERGE`-staging reads) are transpiled to SQLite via `transpile_sql` for execution comparison; non-SQLite constructs (Oracle `CONNECT BY`, `PIVOT`; Teradata `SAMPLE`, `CREATE VOLATILE TABLE`) are evaluated by strict parse+schema+construct match only.
+
+| Slice | Cases (Exec / Ans) | Execution Match | Valid-Execution Rate | Parse & Schema Match | Abstain Rate | Abstain Precision | Avg Latency |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Overall (`51` cases)** | `43 / 47` | **83.72%** (`36/43`) | **100.00%** (`43/43`) | **100.00%** (`47/47`) | 7.84% (`4/51`) | **100.00%** (`4/4`) | 125.28 ms |
+| Oracle (`22` cases) | `18 / 20` | **88.89%** (`16/18`) | 100.00% (`18/18`) | 100.00% (`20/20`) | 9.09% (`2/22`) | 100.00% (`2/2`) | 140.63 ms |
+| Teradata (`22` cases) | `18 / 20` | **83.33%** (`15/18`) | 100.00% (`18/18`) | 100.00% (`20/20`) | 9.09% (`2/22`) | 100.00% (`2/2`) | 115.58 ms |
+| MSSQL (`3` cases) | `3 / 3` | **66.67%** (`2/3`) | 100.00% (`3/3`) | 100.00% (`3/3`) | 0.00% (`0/3`) | — | 117.06 ms |
+| MySQL (`2` cases) | `2 / 2` | **100.00%** (`2/2`) | 100.00% (`2/2`) | 100.00% (`2/2`) | 0.00% (`0/2`) | — | 95.19 ms |
+| SQLite (`2` cases) | `2 / 2` | **50.00%** (`1/2`) | 100.00% (`2/2`) | 100.00% (`2/2`) | 0.00% (`0/2`) | — | 105.47 ms |
+| *Complexity: `basic`* | `13 / 13` | **92.31%** (`12/13`) | 100.00% | 100.00% | 13.33% (`2/15`) | 100.00% (`2/2`) | 118.62 ms |
+| *Complexity: `join`* | `11 / 11` | **81.82%** (`9/11`) | 100.00% | 100.00% | 0.00% (`0/11`) | — | 125.92 ms |
+| *Complexity: `date`* | `12 / 12` | **91.67%** (`11/12`) | 100.00% | 100.00% | 14.29% (`2/14`) | 100.00% (`2/2`) | 131.41 ms |
+| *Complexity: `analytic`* | `7 / 11` | **57.14%** (`4/7`) | 100.00% | 100.00% | 0.00% (`0/11`) | — | 125.90 ms |
+
+*Definitions & scope note: **Execution Match** measures exact multiset result equality (order-sensitive when gold has a top-level `ORDER BY`) on the in-scope enterprise fixture schema in **hybrid mode** — it does **not** measure open-domain pure-neural BIRD/KaggleDBQA execution accuracy (reported separately above at `0.00%`). Mismatches in hybrid mode above occur primarily when the neural draft projects fewer columns than the gold query while still returning valid SQL. **Abstain Precision** is the fraction of abstained requests that belonged to the unanswerable/ambiguous calibration set (`expect_abstain=True`). **CI Regression Gate** (`evals/baseline_metrics.json`) blocks merges if execution match drops >1.0 percentage point or any Prompt-0 regression returns (`6/6` Prompt-0 checks passing).*
+
+```bash
+python -m evals.runner --mode hybrid --ci-gate
+```
+
 ---
 
 ## Quick Start
@@ -208,7 +231,8 @@ For **LM Studio**, copy `models/micro_sql_llm.gguf` into `~/.lmstudio/models/loc
 ### 5. Run Automated Tests & Lint
 ```bash
 python -m pytest -v
-python -m ruff check micro_llm sql_engine db_connectors agent app scripts tests
+python -m ruff check micro_llm sql_engine evals db_connectors agent app scripts tests
+python -m evals.runner --mode hybrid --ci-gate
 node --check app/static/app.js
 ```
 
@@ -233,14 +257,15 @@ SQL-Studio/
 ├── app/                     # FastAPI backend, REST routes, and offline Web IDE (app/static/)
 ├── agent/                   # Autonomous SQL verification & self-repair agent
 ├── db_connectors/           # Oracle, MSSQL, MySQL, Teradata, SQLite adapters, pool, vault & sandbox
-├── micro_llm/               # Transformer model, tokenizer, pure-NumPy runtime, SDK, OpenAI /v1 server & GGUF exporter
-├── sql_engine/              # Multi-dialect lexer, parser, validator, reviewer, optimizer, transpiler & generator
+├── micro_llm/               # Transformer model, tokenizer, pure-NumPy runtime, Context Pack, repair loop, workflows, SDK, OpenAI /v1 server & GGUF exporter
+├── sql_engine/              # Multi-dialect lexer, parser, hardened validator, Oracle/Teradata packs, reviewer, optimizer, transpiler & generator
+├── evals/                   # Team golden-query eval harness, SQLite fixture DB, baseline metrics & CI regression gate
 ├── models/                  # Trained checkpoints (.npz, .gguf), config.json, tokenizer.json & metrics JSONs
 ├── deploy/                  # Ollama Modelfiles (default + per-dialect), LM Studio preset JSON & HF Space (hf_space/)
 ├── data/hf_cache/           # dataset_manifest.json & frozen_eval.json (raw downloads gitignored)
 ├── docs/                    # Training log report & local deployment guide
 ├── scripts/                 # export_microsql_llm.py standalone sub-project bundler
-├── tests/                   # 72+ automated pytest tests
+├── tests/                   # 128 automated pytest tests
 ├── LICENSE                  # Apache License 2.0 (code & model weights)
 └── COMMERCIAL_LICENSE.md    # Apache-2.0 commercial use note & enterprise support contact
 ```
