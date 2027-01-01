@@ -139,6 +139,9 @@ Repository = "https://github.com/daoudz/MicroSQL-LLM"
 
 [tool.setuptools.packages.find]
 include = ["micro_llm*", "sql_engine*", "evals*"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
 """
 
 STANDALONE_REQUIREMENTS = """numpy>=1.26.0
