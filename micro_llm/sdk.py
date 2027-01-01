@@ -104,7 +104,11 @@ class MicroSQLClient:
         return info
 
     def analyze(self, sql: str) -> dict[str, Any]:
-        """Run a pure-NumPy neural forward pass for dialect, risk flags, validity, and perplexity."""
+        """Run neural forward pass for dialect, risk flags, validity, and perplexity (with deterministic AST override in hybrid mode)."""
+        if self._service is not None:
+            res = self._service.analyze(sql.strip())
+            res["sdk_mode"] = self.mode
+            return res
         return self.engine.analyze_sequence(sql.strip())
 
     def complete(
@@ -133,10 +137,22 @@ class MicroSQLClient:
         temperature: float = 0.0,
         top_p: float = 0.9,
         seed: int | None = None,
+        catalog: Any | None = None,
+        confidence_threshold: float = 0.55,
+        allow_abstain: bool = True,
+        max_repair_rounds: int = 2,
     ) -> dict[str, Any]:
         """Generate dialect-specific SQL from a natural-language prompt."""
         if self._service is not None and temperature <= 1e-5:
-            result = self._service.generate(prompt=prompt, dialect=dialect, schema_tables=schema_tables)
+            result = self._service.generate(
+                prompt=prompt,
+                dialect=dialect,
+                schema_tables=schema_tables,
+                catalog=catalog,
+                confidence_threshold=confidence_threshold,
+                allow_abstain=allow_abstain,
+                max_repair_rounds=max_repair_rounds,
+            )
             result["sdk_mode"] = self.mode
             return result
 
@@ -305,10 +321,16 @@ class MicroSQLClient:
         sql: str,
         dialect: str = "mssql",
         schema_tables: dict[str, list[str]] | None = None,
+        strict_schema: bool = False,
     ) -> dict[str, Any]:
         """Validate SQL syntax, dialect compatibility, and neural validity score."""
         if self._service is not None:
-            result = self._service.validate(sql=sql, dialect=dialect, schema_tables=schema_tables)
+            result = self._service.validate(
+                sql=sql,
+                dialect=dialect,
+                schema_tables=schema_tables,
+                strict_schema=strict_schema,
+            )
             result["sdk_mode"] = self.mode
             return result
 

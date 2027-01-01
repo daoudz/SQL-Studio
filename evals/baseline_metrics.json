@@ -1,0 +1,199 @@
+{
+  "sdk_mode": "hybrid",
+  "model_name": "MicroSQL-LM-4.0M-INT8-v2",
+  "overall": {
+    "total_cases": 51,
+    "answerable_cases": 47,
+    "executable_cases": 43,
+    "execution_match_count": 36,
+    "execution_match_rate": 0.8372,
+    "valid_execution_count": 43,
+    "valid_execution_rate": 1.0,
+    "parse_schema_match_count": 47,
+    "parse_schema_match_rate": 1.0,
+    "abstain_count": 4,
+    "abstain_rate": 0.0784,
+    "abstain_precision": 1.0,
+    "avg_latency_ms": 125.28
+  },
+  "by_dialect": {
+    "mssql": {
+      "total_cases": 3,
+      "answerable_cases": 3,
+      "executable_cases": 3,
+      "execution_match_count": 2,
+      "execution_match_rate": 0.6667,
+      "valid_execution_count": 3,
+      "valid_execution_rate": 1.0,
+      "parse_schema_match_count": 3,
+      "parse_schema_match_rate": 1.0,
+      "abstain_count": 0,
+      "abstain_rate": 0.0,
+      "abstain_precision": null,
+      "avg_latency_ms": 117.06
+    },
+    "mysql": {
+      "total_cases": 2,
+      "answerable_cases": 2,
+      "executable_cases": 2,
+      "execution_match_count": 2,
+      "execution_match_rate": 1.0,
+      "valid_execution_count": 2,
+      "valid_execution_rate": 1.0,
+      "parse_schema_match_count": 2,
+      "parse_schema_match_rate": 1.0,
+      "abstain_count": 0,
+      "abstain_rate": 0.0,
+      "abstain_precision": null,
+      "avg_latency_ms": 95.19
+    },
+    "oracle": {
+      "total_cases": 22,
+      "answerable_cases": 20,
+      "executable_cases": 18,
+      "execution_match_count": 16,
+      "execution_match_rate": 0.8889,
+      "valid_execution_count": 18,
+      "valid_execution_rate": 1.0,
+      "parse_schema_match_count": 20,
+      "parse_schema_match_rate": 1.0,
+      "abstain_count": 2,
+      "abstain_rate": 0.0909,
+      "abstain_precision": 1.0,
+      "avg_latency_ms": 140.63
+    },
+    "sqlite": {
+      "total_cases": 2,
+      "answerable_cases": 2,
+      "executable_cases": 2,
+      "execution_match_count": 1,
+      "execution_match_rate": 0.5,
+      "valid_execution_count": 2,
+      "valid_execution_rate": 1.0,
+      "parse_schema_match_count": 2,
+      "parse_schema_match_rate": 1.0,
+      "abstain_count": 0,
+      "abstain_rate": 0.0,
+      "abstain_precision": null,
+      "avg_latency_ms": 105.47
+    },
+    "teradata": {
+      "total_cases": 22,
+      "answerable_cases": 20,
+      "executable_cases": 18,
+      "execution_match_count": 15,
+      "execution_match_rate": 0.8333,
+      "valid_execution_count": 18,
+      "valid_execution_rate": 1.0,
+      "parse_schema_match_count": 20,
+      "parse_schema_match_rate": 1.0,
+      "abstain_count": 2,
+      "abstain_rate": 0.0909,
+      "abstain_precision": 1.0,
+      "avg_latency_ms": 115.58
+    }
+  },
+  "by_complexity": {
+    "basic": {
+      "total_cases": 15,
+      "answerable_cases": 13,
+      "executable_cases": 13,
+      "execution_match_count": 12,
+      "execution_match_rate": 0.9231,
+      "valid_execution_count": 13,
+      "valid_execution_rate": 1.0,
+      "parse_schema_match_count": 13,
+      "parse_schema_match_rate": 1.0,
+      "abstain_count": 2,
+      "abstain_rate": 0.1333,
+      "abstain_precision": 1.0,
+      "avg_latency_ms": 118.62
+    },
+    "join": {
+      "total_cases": 11,
+      "answerable_cases": 11,
+      "executable_cases": 11,
+      "execution_match_count": 9,
+      "execution_match_rate": 0.8182,
+      "valid_execution_count": 11,
+      "valid_execution_rate": 1.0,
+      "parse_schema_match_count": 11,
+      "parse_schema_match_rate": 1.0,
+      "abstain_count": 0,
+      "abstain_rate": 0.0,
+      "abstain_precision": null,
+      "avg_latency_ms": 125.92
+    },
+    "date": {
+      "total_cases": 14,
+      "answerable_cases": 12,
+      "executable_cases": 12,
+      "execution_match_count": 11,
+      "execution_match_rate": 0.9167,
+      "valid_execution_count": 12,
+      "valid_execution_rate": 1.0,
+      "parse_schema_match_count": 12,
+      "parse_schema_match_rate": 1.0,
+      "abstain_count": 2,
+      "abstain_rate": 0.1429,
+      "abstain_precision": 1.0,
+      "avg_latency_ms": 131.41
+    },
+    "analytic": {
+      "total_cases": 11,
+      "answerable_cases": 11,
+      "executable_cases": 7,
+      "execution_match_count": 4,
+      "execution_match_rate": 0.5714,
+      "valid_execution_count": 7,
+      "valid_execution_rate": 1.0,
+      "parse_schema_match_count": 11,
+      "parse_schema_match_rate": 1.0,
+      "abstain_count": 0,
+      "abstain_rate": 0.0,
+      "abstain_precision": null,
+      "avg_latency_ms": 125.9
+    }
+  },
+  "prompt0_regressions": {
+    "passed": true,
+    "total_checks": 6,
+    "failed_count": 0,
+    "checks": [
+      {
+        "id": "P0_01_teradata_date_format_malformed_date",
+        "passed": true,
+        "codes": [
+          "DAT001",
+          "DIA_TERADATA_DATE_FORMAT"
+        ]
+      },
+      {
+        "id": "P0_01b_teradata_monthly_sales_live",
+        "passed": true,
+        "abstained": false
+      },
+      {
+        "id": "P0_02_rationale_matches_sql",
+        "passed": true
+      },
+      {
+        "id": "P0_03_hired_after_2020_polarity",
+        "passed": true,
+        "sql": "SELECT employee_id, full_name, department_id, title, salary, hire_date, manager_id\nFROM employees\nWHERE hire_date >= DATE '2021-01-01'\nORDER BY salary DESC"
+      },
+      {
+        "id": "P0_04_no_invented_2024_filter",
+        "passed": true,
+        "sql": "SELECT employee_id, full_name, department_id, title, salary, hire_date, manager_id\nFROM employees\nORDER BY salary DESC\nFETCH FIRST 5 ROWS ONLY"
+      },
+      {
+        "id": "P0_05_top10_dbo_orders_mssql",
+        "passed": true,
+        "predicted_dialect": "mssql",
+        "overruled": true
+      }
+    ],
+    "regressions": []
+  }
+}

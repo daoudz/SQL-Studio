@@ -138,11 +138,55 @@ def _pick_column(cols: list[str], candidates: tuple[str, ...], fallback_idx: int
     return cols[min(fallback_idx, len(cols) - 1)] if cols else "*"
 
 
+def _insert_top_into_outer_select(select_sql: str, top_clause: str) -> str:
+    """Insert a `TOP N` / `TOP (N)` clause into the outer SELECT, supporting leading WITH (...) CTEs."""
+    s = select_sql.lstrip()
+    lead_ws = select_sql[: len(select_sql) - len(s)]
+    if re.match(r"^SELECT\b", s, re.IGNORECASE):
+        return lead_ws + re.sub(
+            r"^(SELECT\s+(?:DISTINCT\s+)?)",
+            rf"\1{top_clause} ",
+            s,
+            count=1,
+            flags=re.IGNORECASE,
+        )
+    if re.match(r"^WITH\b", s, re.IGNORECASE):
+        # Scan top-level tokens (depth == 0 outside string literals) to locate the outer SELECT after CTEs
+        depth = 0
+        in_str = False
+        i = 0
+        n = len(s)
+        while i < n:
+            ch = s[i]
+            if in_str:
+                if ch == "'" and i + 1 < n and s[i + 1] == "'":
+                    i += 2
+                    continue
+                if ch == "'":
+                    in_str = False
+                i += 1
+                continue
+            if ch == "'":
+                in_str = True
+                i += 1
+                continue
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth = max(0, depth - 1)
+            elif depth == 0:
+                m = re.match(r"SELECT\s+(?:DISTINCT\s+)?", s[i:], re.IGNORECASE)
+                if m and (i == 0 or not (s[i - 1].isalnum() or s[i - 1] == "_")):
+                    return lead_ws + s[: i + m.end()] + f"{top_clause} " + s[i + m.end() :]
+            i += 1
+    return select_sql
+
+
 def _apply_row_limit(select_sql: str, limit_n: int, dialect: SQLDialect) -> str:
     if dialect == SQLDialect.MSSQL:
-        return re.sub(r"^SELECT\s+", f"SELECT TOP ({limit_n}) ", select_sql, count=1, flags=re.IGNORECASE)
+        return _insert_top_into_outer_select(select_sql, f"TOP ({limit_n})")
     if dialect == SQLDialect.TERADATA:
-        return re.sub(r"^SELECT\s+", f"SELECT TOP {limit_n} ", select_sql, count=1, flags=re.IGNORECASE)
+        return _insert_top_into_outer_select(select_sql, f"TOP {limit_n}")
     if dialect == SQLDialect.ORACLE:
         return f"{select_sql}\nFETCH FIRST {limit_n} ROWS ONLY"
     return f"{select_sql}\nLIMIT {limit_n}"
@@ -171,6 +215,139 @@ def _extract_numeric_filters(prompt_lower: str, cols: list[str], prefix: str) ->
                 filters.append(f"{prefix}{col} {sql_op} {m.group(1)}")
                 break
     return filters
+
+
+def _format_date_literal(iso_date: str, dialect: SQLDialect) -> str:
+    if dialect in (SQLDialect.ORACLE, SQLDialect.TERADATA):
+        return f"DATE '{iso_date}'"
+    return f"'{iso_date}'"
+
+
+def _extract_date_predicates(
+    prompt_lower: str,
+    date_col: str,
+    prefix: str,
+    dialect: SQLDialect,
+) -> tuple[list[str], str | None]:
+    """Extract SARGable temporal predicates preserving operator polarity (after/before/since/between/in/exact date).
+
+    Returns ``(where_predicates, rationale_note)``.
+    """
+    if not any(d in date_col.lower() for d in ("date", "created", "time")):
+        return [], None
+
+    col_ref = f"{prefix}{date_col}"
+
+    # 1. Explicit ISO date comparisons: after/before/since/on YYYY-MM-DD
+    m_iso_between = re.search(
+        r"\bbetween\s+(\d{4}-\d{2}-\d{2})\s+and\s+(\d{4}-\d{2}-\d{2})\b",
+        prompt_lower,
+    )
+    if m_iso_between:
+        d1, d2 = m_iso_between.group(1), m_iso_between.group(2)
+        return (
+            [f"{col_ref} >= {_format_date_literal(d1, dialect)}", f"{col_ref} <= {_format_date_literal(d2, dialect)}"],
+            f"Used SARGable date bounds between {d1} and {d2}.",
+        )
+
+    m_iso_op = re.search(
+        r"\b(after|since|from|on\s+or\s+after|before|prior\s+to|until|on)\s+(\d{4}-\d{2}-\d{2})\b",
+        prompt_lower,
+    )
+    if m_iso_op:
+        kw, dt = m_iso_op.group(1), m_iso_op.group(2)
+        if kw == "after":
+            return ([f"{col_ref} > {_format_date_literal(dt, dialect)}"], f"Used SARGable predicate strictly after {dt}.")
+        if kw in ("since", "from") or "or after" in kw:
+            return ([f"{col_ref} >= {_format_date_literal(dt, dialect)}"], f"Used SARGable predicate on or after {dt}.")
+        if kw in ("before", "prior to"):
+            return ([f"{col_ref} < {_format_date_literal(dt, dialect)}"], f"Used SARGable predicate before {dt}.")
+        if kw == "until":
+            return ([f"{col_ref} <= {_format_date_literal(dt, dialect)}"], f"Used SARGable predicate through {dt}.")
+        return ([f"{col_ref} = {_format_date_literal(dt, dialect)}"], f"Used SARGable equality predicate on {dt}.")
+
+    # 2. Year range: between YYYY and YYYY / from YYYY to YYYY
+    m_yr_range = re.search(
+        r"\b(?:between\s+(19\d{2}|20\d{2})\s+and\s+(19\d{2}|20\d{2})|from\s+(19\d{2}|20\d{2})\s+to\s+(19\d{2}|20\d{2}))\b",
+        prompt_lower,
+    )
+    if m_yr_range:
+        y1 = int(m_yr_range.group(1) or m_yr_range.group(3))
+        y2 = int(m_yr_range.group(2) or m_yr_range.group(4))
+        lo, hi = min(y1, y2), max(y1, y2)
+        return (
+            [
+                f"{col_ref} >= {_format_date_literal(f'{lo}-01-01', dialect)}",
+                f"{col_ref} < {_format_date_literal(f'{hi + 1}-01-01', dialect)}",
+            ],
+            f"Used SARGable half-open date range for years {lo}-{hi}.",
+        )
+
+    # 3. Directional year predicates: after / before / since / until YYYY
+    m_after = re.search(r"\b(?:after|later\s+than|post|past)\s+(19\d{2}|20\d{2})\b", prompt_lower)
+    if m_after:
+        yr = int(m_after.group(1))
+        return (
+            [f"{col_ref} >= {_format_date_literal(f'{yr + 1}-01-01', dialect)}"],
+            f"Used SARGable lower-bound date predicate for dates strictly after {yr} (>= {yr + 1}-01-01).",
+        )
+
+    m_since = re.search(r"\b(?:since|from|starting(?:\s+in)?|on\s+or\s+after)\s+(19\d{2}|20\d{2})\b", prompt_lower)
+    if m_since:
+        yr = int(m_since.group(1))
+        return (
+            [f"{col_ref} >= {_format_date_literal(f'{yr}-01-01', dialect)}"],
+            f"Used SARGable lower-bound date predicate for dates since {yr} (>= {yr}-01-01).",
+        )
+
+    m_before = re.search(r"\b(?:before|prior\s+to|earlier\s+than|pre)\s+(19\d{2}|20\d{2})\b", prompt_lower)
+    if m_before:
+        yr = int(m_before.group(1))
+        return (
+            [f"{col_ref} < {_format_date_literal(f'{yr}-01-01', dialect)}"],
+            f"Used SARGable upper-bound date predicate for dates before {yr} (< {yr}-01-01).",
+        )
+
+    m_until = re.search(r"\b(?:through|until|up\s+to)\s+(19\d{2}|20\d{2})\b", prompt_lower)
+    if m_until:
+        yr = int(m_until.group(1))
+        return (
+            [f"{col_ref} < {_format_date_literal(f'{yr + 1}-01-01', dialect)}"],
+            f"Used SARGable upper-bound date predicate through {yr} (< {yr + 1}-01-01).",
+        )
+
+    # 4. Exact calendar year (e.g. "in 2025", "2025 orders")
+    m_year = re.search(r"\b(19\d{2}|20\d{2})\b", prompt_lower)
+    if m_year:
+        yr = int(m_year.group(1))
+        return (
+            [
+                f"{col_ref} >= {_format_date_literal(f'{yr}-01-01', dialect)}",
+                f"{col_ref} < {_format_date_literal(f'{yr + 1}-01-01', dialect)}",
+            ],
+            f"Used SARGable date range predicates for year {yr} instead of YEAR(col).",
+        )
+
+    return [], None
+
+
+def _month_bucket_expr(col_ref: str, dialect: SQLDialect) -> tuple[str, str]:
+    """Return (select_expr, group_by_expr) for dialect-idiomatic monthly aggregation (never MySQL DATE_FORMAT in Teradata/Oracle)."""
+    if dialect == SQLDialect.TERADATA:
+        expr = f"TRUNC({col_ref}, 'MM')"
+        return f"{expr} AS month_start", expr
+    if dialect == SQLDialect.ORACLE:
+        expr = f"TRUNC({col_ref}, 'MM')"
+        return f"{expr} AS month_start", expr
+    if dialect == SQLDialect.MSSQL:
+        expr = f"CONVERT(VARCHAR(7), {col_ref}, 120)"
+        return f"{expr} AS month_bucket", expr
+    if dialect == SQLDialect.MYSQL:
+        expr = f"DATE_FORMAT({col_ref}, '%Y-%m')"
+        return f"{expr} AS month_bucket", expr
+    # SQLite
+    expr = f"strftime('%Y-%m', {col_ref})"
+    return f"{expr} AS month_bucket", expr
 
 
 def generate_grounded_sql(
@@ -205,16 +382,17 @@ def generate_grounded_sql(
     top_m = re.search(r"\b(?:top|first|limit)\s+(\d+)\b", pl)
     limit_n = int(top_m.group(1)) if top_m else None
 
-    year_m = re.search(r"\b(20\d{2})\b", pl)
-    filter_year = int(year_m.group(1)) if year_m else None
+    wants_monthly = bool(re.search(r"\b(?:monthly|by\s+month|per\s+month|each\s+month)\b", pl))
 
     wants_rank_per_group = any(
-        kw in pl for kw in ("latest", "most recent", "rank", "per ", "each ", "dedup", "duplicate", "row_number", "qualify", "highest per", "top 1 per")
+        kw in pl for kw in ("latest", "most recent", "rank", "dedup", "duplicate", "row_number", "qualify", "highest per", "top 1 per")
+    ) or (
+        not wants_monthly and any(kw in pl for kw in ("per ", "each "))
     )
-    wants_agg = any(
+    wants_agg = wants_monthly or any(
         re.search(pat, pl)
         for pat in (
-            r"\btotal\b", r"\bsum\b", r"\brevenue\b", r"\bcount\b", r"\baverage\b", r"\bavg\b",
+            r"\btotal\b", r"\bsum\b", r"\brevenue\b", r"\bsales\b", r"\bcount\b", r"\baverage\b", r"\bavg\b",
             r"\bby\s+region\b", r"\bby\s+category\b", r"\bby\s+department\b", r"\bby\s+customer\b",
             r"\bby\s+status\b", r"\bgroup\s+by\b", r"\bbreakdown\b", r"\bsummary\b",
         )
@@ -251,13 +429,8 @@ def generate_grounded_sql(
     # Build WHERE conditions (SARGable!)
     where_parts: list[str] = []
     prefix = "a." if wants_join else ""
-    if filter_year and any(d in date_col.lower() for d in ("date", "created", "time")):
-        if target in (SQLDialect.ORACLE, SQLDialect.TERADATA):
-            where_parts.append(f"{prefix}{date_col} >= DATE '{filter_year}-01-01'")
-            where_parts.append(f"{prefix}{date_col} < DATE '{filter_year + 1}-01-01'")
-        else:
-            where_parts.append(f"{prefix}{date_col} >= '{filter_year}-01-01'")
-            where_parts.append(f"{prefix}{date_col} < '{filter_year + 1}-01-01'")
+    date_preds, date_rationale = _extract_date_predicates(pl, date_col, prefix, target)
+    where_parts.extend(date_preds)
 
     if status_col:
         for st in ("completed", "active", "pending", "cancelled", "closed", "posted", "open", "shipped"):
@@ -288,6 +461,186 @@ def generate_grounded_sql(
         found_ord = next((c for c in primary_cols if c.lower() == cand), None)
         if found_ord:
             explicit_order_col = found_ord
+
+    # Case 0: Specialized Oracle & Teradata enterprise patterns (CONNECT BY, PIVOT, VOLATILE TABLE, SAMPLE)
+    if target == SQLDialect.ORACLE and re.search(r"\b(?:connect\s+by|hierarchy|hierarchical|org\s+tree)\b", pl):
+        parent_col = next((c for c in primary_cols if any(k in c.lower() for k in ("manager_id", "parent_id", "supervisor_id"))), None)
+        if parent_col:
+            name_col = _pick_column(primary_cols, ("full_name", "name", "title"), fallback_idx=min(1, len(primary_cols) - 1))
+            sql = (
+                f"SELECT {id_col}, {name_col}, {parent_col}, LEVEL AS org_level\n"
+                f"FROM {primary_tbl}\n"
+                f"START WITH {parent_col} IS NULL\n"
+                f"CONNECT BY PRIOR {id_col} = {parent_col}"
+            )
+            rationale.append(f"Used Oracle START WITH ... CONNECT BY PRIOR hierarchical query on {primary_tbl}.")
+            return {
+                "dialect": target.value,
+                "sql": format_sql(sql),
+                "tables_used": [primary_tbl],
+                "rationale": rationale,
+            }
+
+    if target == SQLDialect.ORACLE and re.search(r"\bpivot\b", pl) and status_col:
+        row_dim = group_col.split(".")[-1] if group_col else _pick_column(primary_cols, ("region", "segment", "category", "department_id"), fallback_idx=min(1, len(primary_cols) - 1))
+        val_col = amount_col
+        sql = (
+            f"SELECT {row_dim}, completed_amt, pending_amt\n"
+            f"FROM (\n"
+            f"  SELECT {row_dim}, {status_col}, {val_col} FROM {primary_tbl}\n"
+            f")\n"
+            f"PIVOT (\n"
+            f"  SUM({val_col}) FOR {status_col} IN ('COMPLETED' AS completed_amt, 'PENDING' AS pending_amt)\n"
+            f")"
+        )
+        rationale.append(f"Used Oracle PIVOT on {primary_tbl} aggregating {val_col} by {row_dim} across {status_col}.")
+        return {
+            "dialect": target.value,
+            "sql": format_sql(sql),
+            "tables_used": [primary_tbl],
+            "rationale": rationale,
+        }
+
+    if target == SQLDialect.TERADATA and re.search(r"\bvolatile\s+table\b", pl):
+        tbl_m = re.search(r"\bvolatile\s+table\s+([a-z_][a-z0-9_]*)\b", pl)
+        vt_name = tbl_m.group(1) if tbl_m else "vt_stage_results"
+        proj = ", ".join(primary_cols[:5])
+        sql = (
+            f"CREATE MULTISET VOLATILE TABLE {vt_name} AS (\n"
+            f"  SELECT {proj}\n"
+            f"  FROM {primary_tbl}"
+            f"{where_clause}\n"
+            f") WITH DATA\n"
+            f"PRIMARY INDEX ({id_col})\n"
+            f"ON COMMIT PRESERVE ROWS"
+        )
+        rationale.append(
+            f"Created Teradata MULTISET VOLATILE TABLE '{vt_name}' with explicit PRIMARY INDEX ({id_col}) and ON COMMIT PRESERVE ROWS."
+        )
+        if date_rationale:
+            rationale.append(date_rationale)
+        return {
+            "dialect": target.value,
+            "sql": sql,
+            "tables_used": [primary_tbl],
+            "rationale": rationale,
+        }
+
+    td_sample_m = re.search(r"\bsample\s+(?:of\s+)?(\d+(?:\.\d+)?)\b", pl) if target == SQLDialect.TERADATA else None
+    if td_sample_m:
+        sample_val = td_sample_m.group(1)
+        proj = ", ".join(primary_cols[:7])
+        sql = (
+            f"LOCKING ROW FOR ACCESS\n"
+            f"SELECT {proj}\n"
+            f"FROM {primary_tbl}"
+            f"{where_clause}\n"
+            f"SAMPLE {sample_val}"
+        )
+        rationale.append(f"Used Teradata-native SAMPLE {sample_val} with LOCKING ROW FOR ACCESS.")
+        if date_rationale:
+            rationale.append(date_rationale)
+        return {
+            "dialect": target.value,
+            "sql": format_sql(sql),
+            "tables_used": [primary_tbl],
+            "rationale": rationale,
+        }
+
+    # Case 0b: Multi-table reconciliation / MERGE staging read (CTE + LEFT JOIN across both tables)
+    wants_merge_reconcile = (
+        wants_join
+        and secondary_tbl is not None
+        and bool(re.search(r"\b(?:reconcil\w*|merge\s+staging|merge[- ]read|staging\s+read)\b", pl))
+    )
+    if wants_merge_reconcile and secondary_tbl is not None:
+        fact_names = {"orders", "order_items", "transactions", "invoices", "payments", "sales", "events", "shipments"}
+        entity_names = {"accounts", "customers", "products", "departments", "employees"}
+        p_short = primary_tbl.split(".")[-1].lower()
+        s_short = secondary_tbl.split(".")[-1].lower()
+        if (p_short in entity_names and s_short in fact_names) or (
+            any(c.lower() == "balance" for c in primary_cols)
+            and any(c.lower() in ("total_amount", "amount") for c in secondary_cols)
+        ):
+            src_tbl, src_cols = secondary_tbl, secondary_cols
+            tgt_tbl, tgt_cols = primary_tbl, primary_cols
+        else:
+            src_tbl, src_cols = primary_tbl, primary_cols
+            tgt_tbl, tgt_cols = secondary_tbl, secondary_cols
+
+        jkey = _find_join_key(src_cols, tgt_cols)
+        assert jkey is not None
+        src_metric = _find_metric_column(src_cols, pl) or _pick_column(src_cols, METRIC_COL_HINTS, fallback_idx=0)
+        src_short = src_tbl.split(".")[-1].lower()
+        if src_short.endswith("ies") and len(src_short) > 4:
+            src_stem = src_short[:-3] + "y"
+        elif src_short.endswith("s") and len(src_short) > 3:
+            src_stem = src_short[:-1]
+        else:
+            src_stem = src_short
+        agg_alias = f"{src_stem}_total"
+
+        src_date_col = _pick_column(src_cols, ("order_date", "txn_date", "hire_date", "created_at", "opened_date", "date"), fallback_idx=0)
+        src_where_parts, src_date_rat = _extract_date_predicates(pl, src_date_col, "", target)
+        src_status_col = next((c for c in src_cols if "status" in c.lower()), None)
+        if src_status_col:
+            for st in ("completed", "active", "pending", "cancelled", "closed", "posted", "open", "shipped"):
+                if re.search(rf"\b{st}\b", pl):
+                    src_where_parts.append(f"{src_status_col} = '{st.upper()}'")
+                    break
+        src_region_col = next((c for c in src_cols if c.lower() == "region"), None)
+        if src_region_col:
+            for reg in ("emea", "apac", "latam"):
+                if re.search(rf"\b{reg}\b", pl):
+                    src_where_parts.append(f"{src_region_col} = '{reg.upper()}'")
+                    break
+            else:
+                if re.search(r"\bNA\b", p) or re.search(r"\b(?:in\s+na|na\s+region|region\s*=\s*'?na'?)\b", pl):
+                    src_where_parts.append(f"{src_region_col} = 'NA'")
+        src_where_parts.extend(_extract_numeric_filters(pl, src_cols, ""))
+        src_where = f"\n  WHERE {' AND '.join(src_where_parts)}" if src_where_parts else ""
+
+        tgt_id = _pick_column(tgt_cols, ("_id", "id"), fallback_idx=0)
+        tgt_metric = _find_metric_column(tgt_cols, pl)
+        tgt_proj_cols: list[str] = [tgt_id]
+        if jkey not in tgt_proj_cols:
+            tgt_proj_cols.append(jkey)
+        if tgt_metric and tgt_metric not in tgt_proj_cols:
+            tgt_proj_cols.append(tgt_metric)
+        if len(tgt_proj_cols) < 3:
+            extra_col = next(
+                (c for c in tgt_cols if c not in tgt_proj_cols and any(k in c.lower() for k in ("name", "status", "type"))),
+                None,
+            )
+            if extra_col:
+                tgt_proj_cols.append(extra_col)
+
+        outer_proj = ", ".join([f"a.{c}" for c in tgt_proj_cols] + [f"COALESCE(s.{agg_alias}, 0) AS {agg_alias}"])
+        sql = (
+            f"WITH src_totals AS (\n"
+            f"  SELECT {jkey}, SUM({src_metric}) AS {agg_alias}\n"
+            f"  FROM {src_tbl}"
+            f"{src_where}\n"
+            f"  GROUP BY {jkey}\n"
+            f")\n"
+            f"SELECT {outer_proj}\n"
+            f"FROM {tgt_tbl} a\n"
+            f"LEFT JOIN src_totals s ON a.{jkey} = s.{jkey}\n"
+            f"ORDER BY a.{tgt_id} ASC"
+        )
+        if limit_n:
+            sql = _apply_row_limit(sql, limit_n, target)
+        rationale.append(
+            f"Used CTE (src_totals) aggregating {src_tbl} by {jkey} and LEFT JOIN against {tgt_tbl} for merge staging reconciliation in {target.value}."
+        )
+        if src_date_rat:
+            rationale.append(src_date_rat)
+        return {
+            "dialect": target.value,
+            "sql": format_sql(sql),
+            "tables_used": [src_tbl, tgt_tbl],
+            "rationale": rationale,
+        }
 
     # Case 1: Window / Per-Group Ranking / Latest record (highlights Teradata QUALIFY vs Oracle/MSSQL CTE!)
     if wants_rank_per_group and not (wants_agg and not any(k in pl for k in ("latest", "most recent", "rank", "qualify", "row_number", "dedup"))):
@@ -322,8 +675,16 @@ def generate_grounded_sql(
                 f"ORDER BY {order_metric} DESC"
             )
             rationale.append(f"Used ANSI CTE with ROW_NUMBER() window function for deterministic per-group ranking in {target.value}.")
+        if date_rationale:
+            rationale.append(date_rationale)
+        return {
+            "dialect": target.value,
+            "sql": format_sql(sql),
+            "tables_used": [primary_tbl],
+            "rationale": rationale,
+        }
 
-    # Case 2: Aggregation / Revenue / Summary (with optional Join)
+    # Case 2: Aggregation / Revenue / Monthly / Summary (with optional Join)
     elif wants_agg:
         is_count_only = False
         if primary_metric and any(re.search(rf"\b{k}\b", pl) for k in ("sum", "total", "revenue", "sales", "spend", "payroll")):
@@ -337,7 +698,43 @@ def generate_grounded_sql(
             agg_fn = "COUNT(*)"
             agg_alias = "record_count"
 
-        if wants_join and secondary_tbl:
+        if wants_monthly and any(d in date_col.lower() for d in ("date", "created", "time")):
+            month_sel, month_grp = _month_bucket_expr(f"{prefix}{date_col}", target)
+            if wants_join and secondary_tbl:
+                jkey = _find_join_key(primary_cols, secondary_cols)
+                agg_select = (
+                    f"{month_sel},\n       {agg_fn} AS {agg_alias}"
+                    if is_count_only
+                    else f"{month_sel},\n       COUNT(*) AS row_count,\n       {agg_fn} AS {agg_alias}"
+                )
+                sql = (
+                    f"SELECT {agg_select}\n"
+                    f"FROM {primary_tbl} a\n"
+                    f"INNER JOIN {secondary_tbl} b ON a.{jkey} = b.{jkey}"
+                    f"{where_clause}\n"
+                    f"GROUP BY {month_grp}\n"
+                    f"ORDER BY {month_grp} ASC"
+                )
+                rationale.append(
+                    f"Aggregated {primary_tbl} monthly using {target.value}-idiomatic expression ({month_grp}) joined to {secondary_tbl} on {jkey}."
+                )
+            else:
+                agg_select = (
+                    f"{month_sel},\n       {agg_fn} AS {agg_alias}"
+                    if is_count_only
+                    else f"{month_sel},\n       COUNT(*) AS row_count,\n       {agg_fn} AS {agg_alias}"
+                )
+                sql = (
+                    f"SELECT {agg_select}\n"
+                    f"FROM {primary_tbl}"
+                    f"{where_clause}\n"
+                    f"GROUP BY {month_grp}\n"
+                    f"ORDER BY {month_grp} ASC"
+                )
+                rationale.append(
+                    f"Aggregated {primary_tbl} monthly using {target.value}-idiomatic expression ({month_grp}) with explicit projection."
+                )
+        elif wants_join and secondary_tbl:
             jkey = _find_join_key(primary_cols, secondary_cols)
             name_col = _pick_column(secondary_cols, ("name", "title", "category", "region", "segment"), fallback_idx=1)
             grp = group_col or f"b.{name_col}"
@@ -406,8 +803,8 @@ def generate_grounded_sql(
             sql = _apply_row_limit(sql, limit_n, target)
             rationale.append(f"Applied {target.value}-idiomatic row limit ({limit_n}).")
 
-    if filter_year:
-        rationale.append(f"Used SARGable date range predicates for year {filter_year} instead of YEAR(col).")
+    if date_rationale:
+        rationale.append(date_rationale)
 
     return {
         "dialect": target.value,

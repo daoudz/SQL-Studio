@@ -129,6 +129,7 @@ dev = [
 microsql-llm = "micro_llm.sdk:main"
 microsql-openai-server = "micro_llm.openai_server:main"
 microsql-export-gguf = "micro_llm.export_gguf:main"
+microsql-workflows = "micro_llm.workflows:main"
 
 [project.urls]
 Homepage = "https://github.com/daoudz/MicroSQL-LLM"
@@ -137,7 +138,7 @@ Repository = "https://github.com/daoudz/MicroSQL-LLM"
 "Parent IDE" = "https://github.com/daoudz/SQL-Studio"
 
 [tool.setuptools.packages.find]
-include = ["micro_llm*", "sql_engine*"]
+include = ["micro_llm*", "sql_engine*", "evals*"]
 """
 
 STANDALONE_REQUIREMENTS = """numpy>=1.26.0
@@ -394,7 +395,14 @@ python -m pytest -v
 python -m micro_llm.export_gguf --verify-only models/micro_sql_llm.gguf
 
 # Lint
-python -m ruff check micro_llm sql_engine tests
+python -m ruff check micro_llm sql_engine evals tests
+
+# Team golden-query eval & CI regression gate
+python -m evals.runner --mode hybrid --ci-gate
+
+# Offline read-only team workflows (PR review, Oracle<->Teradata migration, slow-query explainer)
+python -m micro_llm.workflows --help
+# Or after `pip install .`: microsql-workflows --help
 
 # Refresh online datasets & continue multi-cycle training (requires PyTorch)
 pip install -r requirements-train.txt
@@ -865,9 +873,15 @@ def _clean_output_preserving_git(out_dir: Path) -> None:
 def export_subproject(output_dir: Path) -> None:
     _clean_output_preserving_git(output_dir)
 
-    # 1. Core Python packages
+    # 1. Core Python packages (micro_llm, sql_engine, evals)
     _copy_py_package(REPO_ROOT / "micro_llm", output_dir / "micro_llm")
     _copy_py_package(REPO_ROOT / "sql_engine", output_dir / "sql_engine")
+    _copy_py_package(REPO_ROOT / "evals", output_dir / "evals")
+    if (REPO_ROOT / "evals" / "baseline_metrics.json").exists():
+        shutil.copy2(
+            REPO_ROOT / "evals" / "baseline_metrics.json",
+            output_dir / "evals" / "baseline_metrics.json",
+        )
 
     # 2. Trained model checkpoints & benchmark JSONs
     models_dst = output_dir / "models"
@@ -926,11 +940,19 @@ def export_subproject(output_dir: Path) -> None:
     # 6. Standalone tests (zero imports from app/ or db_connectors/)
     tests_dst = output_dir / "tests"
     tests_dst.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(REPO_ROOT / "tests" / "test_micro_llm.py", tests_dst / "test_micro_llm.py")
-    if (REPO_ROOT / "tests" / "test_evaluate.py").exists():
-        shutil.copy2(REPO_ROOT / "tests" / "test_evaluate.py", tests_dst / "test_evaluate.py")
-    if (REPO_ROOT / "tests" / "test_execution_eval.py").exists():
-        shutil.copy2(REPO_ROOT / "tests" / "test_execution_eval.py", tests_dst / "test_execution_eval.py")
+    for test_name in (
+        "test_micro_llm.py",
+        "test_evaluate.py",
+        "test_execution_eval.py",
+        "test_validator_hardening.py",
+        "test_context_pack.py",
+        "test_repair_and_abstain.py",
+        "test_dialect_packs.py",
+        "test_evals_and_workflows.py",
+    ):
+        src_test = REPO_ROOT / "tests" / test_name
+        if src_test.exists():
+            shutil.copy2(src_test, tests_dst / test_name)
     sql_engine_test_src = (REPO_ROOT / "tests" / "test_sql_engine.py").read_text(encoding="utf-8")
     standalone_db_helper = (
         '\n\ndef _standalone_demo_conn():\n'
