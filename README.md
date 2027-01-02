@@ -182,6 +182,22 @@ Evaluated in **hybrid mode** (`MicroSQLClient(mode="hybrid")` — Context Pack v
 python -m evals.runner --mode hybrid --ci-gate
 ```
 
+### Phase 2: Execution-Verified Data, Cycle 5, Constrained Decoding & Hard Mining (Prompts 8–13)
+
+- **Verified training data & licence separation** ([`data/MANIFEST.md`](data/MANIFEST.md)): `20,000` original synthetic SQL rows (Apache-2.0, `data_gen/pipeline.py`, `0` eval leaks) + `14,950` train-only real rows from `BIRD train`, `Spider train`, and `CoSQL train` (CC BY-SA 4.0, `formula_1` excluded as overlapping `bird_mini_dev`; raw JSONLs & DBs stay gitignored).
+- **Constrained decoding** (`micro_llm/constrained_decoding.py`, default ON in hybrid, behind `constrained_decoding` flag): pure-NumPy incremental masking for schema allowlist & qualified aliases, dialect function/clause allowlist, strict ISO date/timestamp grammar (leap-year aware), and balanced delimiters (`<+20%` overhead).
+- **Hard-example mining loop** (`micro_llm/hard_mining.py`, `data_gen/hard_mine_job.py`): opt-in local logging of abstentions, repairs, validator rejections, and user corrections; weekly conversion to Prompt-8 verified cases; canonical `failure_class_counts` (`date`, `join`, `analytic`, `schema-link`, `dialect`) reported in both `evals.runner` and `micro_llm.execution_eval`.
+- **12.6M / 1024-ctx capacity experiment** (`micro_llm/train_capacity12m.py`): `11.23 MB` INT8 (`<25 MB`) and lifted `BIRD mini-dev` grounded window coverage `11.2x` (`22/500 -> 246/500`), but CPU from-scratch training (`14.4k x 3 ep`) left it undertrained (`frozen_eval` PPL `15.942`). Verdict: **`DO_NOT_SHIP`** — **`4.0M / 256` stays the shipped embedded tier** until GPU full-corpus pretraining is run.
+
+| Model / Mode | INT8 Size | `KaggleDBQA` (`N=185`, neural) | `BIRD mini-dev` (`N=500`, neural) | Fixture CI Gate (`hybrid`) | `frozen_eval` PPL / AST |
+| :--- | ---: | :--- | :--- | :--- | :--- |
+| **`models` (`4.0M` v2)** | `3.61 MB` | valid `13.51%`, match **`0/185` (`0.00%`)** | valid `9.80%`, match `0/500` (`0.00%`) | `36/43` (`83.72%`) | `1.694` / `85.00%` |
+| `models/cycle5` (`4.0M` c5, unconstrained) | `3.61 MB` | valid `18.38%`, match **`6/185` (`3.24%`)** | valid `15.00%`, match `0/500` (`0.00%`) | `37/43` (`86.05%`) | `1.983` / `79.33%` |
+| **`models/cycle5` (`4.0M` c5 + constrained)** | `3.61 MB` | valid **`38.38%`**, match **`8/185` (`4.32%`)** (`no_such_table 62->1`, `+6.9%` lat) | valid **`34.60%`**, match `0/500` (`no_such_table 60->0`, `+7.9%` lat) | **`38/43` (`88.37%`)** (`+18.9%` lat) | — |
+| `12.6M / 1024` exp (`DO_NOT_SHIP`, constrained) | `11.23 MB` | valid `20.54%`, match `1/185` (`0.54%`) | valid `11.60%`, match `0/500` (`0.00%`) | `41/43` (`95.35%`, `415 ms`) | `15.942` / `4.33%` |
+
+*(Full JSON evidence: [`data/generated/cycle5_eval_comparison.json`](data/generated/cycle5_eval_comparison.json), [`data/generated/prompt11_constrained_eval.json`](data/generated/prompt11_constrained_eval.json), [`data/generated/prompt13_capacity_comparison.json`](data/generated/prompt13_capacity_comparison.json). Note: one of the `KaggleDBQA` matches — `TheHistoryofBaseball_15` — is a likely spurious empty-set match and is flagged transparently in the report.)*
+
 ---
 
 ## Quick Start
