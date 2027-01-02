@@ -8,6 +8,7 @@ from typing import Any
 
 from micro_llm.constrained_decoding import SQLConstrainedDecoder
 from micro_llm.context_pack import ContextPack, SchemaCatalog, build_context_pack
+from micro_llm.hard_mining import HardExampleLogger
 from micro_llm.inference import MicroSQLInferenceEngine
 from micro_llm.repair import assess_confidence_and_abstain, reconcile_rationale, run_repair_loop
 from sql_engine.dialects import SQLDialect
@@ -126,9 +127,34 @@ def _compact_schema_hint(
 class MicroSQLLLMService:
     """Enterprise SQL Intelligence Service backed by quantized Micro-SQL-LLM + Dialect AST Engine."""
 
-    def __init__(self, model_dir: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        model_dir: str | Path | None = None,
+        hard_mining_log: str | Path | None = None,
+    ) -> None:
         self.model_dir = Path(model_dir) if model_dir else DEFAULT_MODEL_DIR
         self.engine = MicroSQLInferenceEngine.load(self.model_dir)
+        self.hard_miner = HardExampleLogger(hard_mining_log)
+
+    def log_correction(
+        self,
+        *,
+        question: str,
+        dialect: str,
+        schema_tables: dict[str, list[str]] | None,
+        failed_sql: str,
+        corrected_sql: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """Record an explicit user SQL correction to the opt-in local hard-mining log."""
+        return self.hard_miner.log_user_correction(
+            dialect=dialect,
+            question=question,
+            schema_tables=schema_tables,
+            failed_sql=failed_sql,
+            corrected_sql=corrected_sql,
+            metadata=metadata,
+        )
 
     def model_info(self) -> dict[str, Any]:
         return self.engine.model_info()
@@ -246,6 +272,13 @@ class MicroSQLLLMService:
             schema_tables=schema_tables,
             strict_schema=strict_schema,
         ).to_dict()
+        if self.hard_miner.enabled and not symbolic["valid"]:
+            self.hard_miner.log_validator_rejection(
+                dialect=target.value,
+                schema_tables=schema_tables,
+                failed_sql=sql.strip(),
+                validator_codes=[i["code"] for i in symbolic.get("issues", []) if i.get("severity") == "ERROR"],
+            )
         return {
             **symbolic,
             "neural_validity_score": val_analysis["validity_probability"],
@@ -691,6 +724,36 @@ class MicroSQLLLMService:
             )
         else:
             final_tables_used = grounded["tables_used"]
+
+        if self.hard_miner.enabled:
+            issue_codes = [i["code"] for i in validation.get("issues", []) if i.get("severity") == "ERROR"]
+            if assessment.abstained:
+                self.hard_miner.log_abstention(
+                    dialect=target.value,
+                    question=prompt,
+                    schema_tables=active_schema,
+                    abstain_reason=assessment.abstain_reason,
+                    failed_sql=candidate_sql,
+                    validator_codes=issue_codes,
+                )
+            elif repair_log:
+                self.hard_miner.log_repair(
+                    dialect=target.value,
+                    question=prompt,
+                    schema_tables=active_schema,
+                    failed_sql=candidate_sql,
+                    corrected_sql=final_sql if validation.get("valid") else None,
+                    repair_log=repair_log,
+                    validator_codes=issue_codes,
+                )
+            elif not validation.get("valid"):
+                self.hard_miner.log_validator_rejection(
+                    dialect=target.value,
+                    question=prompt,
+                    schema_tables=active_schema,
+                    failed_sql=final_sql or candidate_sql,
+                    validator_codes=issue_codes,
+                )
 
         return {
             "dialect": target.value,

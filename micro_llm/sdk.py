@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from micro_llm.hard_mining import HardExampleLogger
 from micro_llm.inference import MicroSQLInferenceEngine
 
 DEFAULT_MODEL_DIR = Path(__file__).resolve().parent.parent / "models"
@@ -40,17 +41,23 @@ class MicroSQLClient:
             dependencies beyond ``numpy``.
     """
 
-    def __init__(self, model_dir: str | Path | None = None, mode: str = "hybrid") -> None:
+    def __init__(
+        self,
+        model_dir: str | Path | None = None,
+        mode: str = "hybrid",
+        hard_mining_log: str | Path | None = None,
+    ) -> None:
         if mode not in ("hybrid", "neural"):
             raise ValueError(f"Unsupported mode '{mode}'. Expected 'hybrid' or 'neural'.")
         self.model_dir = Path(model_dir) if model_dir is not None else DEFAULT_MODEL_DIR
         self._service: Any | None = None
+        self.hard_miner = HardExampleLogger(hard_mining_log)
 
         if mode == "hybrid":
             try:
                 from micro_llm.service import MicroSQLLLMService
 
-                self._service = MicroSQLLLMService(model_dir=self.model_dir)
+                self._service = MicroSQLLLMService(model_dir=self.model_dir, hard_mining_log=hard_mining_log)
                 self.engine = self._service.engine
                 self.mode = "hybrid"
                 return
@@ -59,6 +66,35 @@ class MicroSQLClient:
 
         self.engine = MicroSQLInferenceEngine.load(self.model_dir)
         self.mode = "neural"
+
+    def log_correction(
+        self,
+        *,
+        question: str,
+        dialect: str,
+        schema_tables: dict[str, list[str]] | None,
+        failed_sql: str,
+        corrected_sql: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """Record an explicit user SQL correction when opt-in local hard mining is enabled."""
+        if self._service is not None:
+            return self._service.log_correction(
+                question=question,
+                dialect=dialect,
+                schema_tables=schema_tables,
+                failed_sql=failed_sql,
+                corrected_sql=corrected_sql,
+                metadata=metadata,
+            )
+        return self.hard_miner.log_user_correction(
+            dialect=dialect,
+            question=question,
+            schema_tables=schema_tables,
+            failed_sql=failed_sql,
+            corrected_sql=corrected_sql,
+            metadata=metadata,
+        )
 
     @classmethod
     def from_pretrained(cls, model_dir: str | Path | None = None, mode: str = "hybrid") -> MicroSQLClient:

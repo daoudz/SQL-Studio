@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from micro_llm.hard_mining import classify_failure_classes, empty_failure_class_counts
 from micro_llm.inference import MicroSQLInferenceEngine
 from micro_llm.tokenizer import MicroSQLTokenizer
 
@@ -1121,6 +1122,7 @@ def evaluate_execution(
     unordered_match_count = 0
     gold_error_count = 0
     error_categories: Counter[str] = Counter()
+    failure_class_counts = empty_failure_class_counts()
     gen_latencies: list[float] = []
     exec_latencies: list[float] = []
     per_db_stats: dict[str, dict[str, int]] = {}
@@ -1196,6 +1198,15 @@ def evaluate_execution(
         if not pred_res.ok:
             cat = _classify_sqlite_error(pred_res.error)
             error_categories[cat] += 1
+            for fc in classify_failure_classes(
+                question=ex.question,
+                sql=pred_sql or ex.gold_sql,
+                dialect="sqlite",
+                exec_error=pred_res.error,
+                schema_tables=schema_tables,
+            ):
+                if fc in failure_class_counts:
+                    failure_class_counts[fc] += 1
             if len(sample_exec_errors) < 5:
                 sample_exec_errors.append(
                     {
@@ -1255,6 +1266,15 @@ def evaluate_execution(
                     "gold_rows": gold_res.row_count,
                 }
             )
+        if not matched:
+            for fc in classify_failure_classes(
+                question=ex.question,
+                sql=pred_sql or ex.gold_sql,
+                dialect="sqlite",
+                schema_tables=schema_tables,
+            ):
+                if fc in failure_class_counts:
+                    failure_class_counts[fc] += 1
 
     n_eval = len(eval_examples)
     valid_exec_rate = valid_exec_count / max(1, n_eval)
@@ -1282,6 +1302,7 @@ def evaluate_execution(
         "avg_exec_latency_ms": round(sum(exec_latencies) / max(1, len(exec_latencies)), 2),
         "total_eval_seconds": total_seconds,
         "error_categories": dict(error_categories.most_common()),
+        "failure_class_counts": failure_class_counts,
         "per_db_breakdown": {
             db: {
                 **counts,
@@ -1326,6 +1347,11 @@ def _format_summary_report(report: dict[str, Any]) -> str:
     if report["error_categories"]:
         top_errs = ", ".join(f"{k}={v}" for k, v in list(report["error_categories"].items())[:6])
         lines.append(f"Top exec errors:     {top_errs}")
+    fc = report.get("failure_class_counts")
+    if fc:
+        lines.append(
+            "Failure classes:     " + ", ".join(f"{k}={v}" for k, v in fc.items())
+        )
     for warn in d.get("warnings", []):
         lines.append(f"Dedupe warning:      {warn}")
     return "\n".join(lines)
