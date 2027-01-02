@@ -141,9 +141,11 @@ class MicroSQLClient:
         confidence_threshold: float = 0.55,
         allow_abstain: bool = True,
         max_repair_rounds: int = 2,
+        constrained_decoding: bool | None = None,
     ) -> dict[str, Any]:
         """Generate dialect-specific SQL from a natural-language prompt."""
         if self._service is not None and temperature <= 1e-5:
+            use_constrained = True if constrained_decoding is None else bool(constrained_decoding)
             result = self._service.generate(
                 prompt=prompt,
                 dialect=dialect,
@@ -152,10 +154,21 @@ class MicroSQLClient:
                 confidence_threshold=confidence_threshold,
                 allow_abstain=allow_abstain,
                 max_repair_rounds=max_repair_rounds,
+                constrained_decoding=use_constrained,
             )
             result["sdk_mode"] = self.mode
             return result
 
+        use_constrained = False if constrained_decoding is None else bool(constrained_decoding)
+        decoder = None
+        if use_constrained:
+            from micro_llm.constrained_decoding import SQLConstrainedDecoder
+
+            decoder = SQLConstrainedDecoder(
+                self.engine.tokenizer,
+                dialect=dialect,
+                schema_tables=schema_tables,
+            )
         schema_hint = _format_schema_hint(schema_tables)
         formatted = self.engine.tokenizer.format_prompt("generate", dialect, prompt.strip(), schema_hint=schema_hint)
         gen = self.engine.generate(
@@ -164,6 +177,7 @@ class MicroSQLClient:
             temperature=temperature,
             top_p=top_p,
             seed=seed,
+            constrained_decoder=decoder,
         )
         return {
             "dialect": dialect.lower(),
@@ -176,6 +190,8 @@ class MicroSQLClient:
                 "dialect_probabilities": gen["dialect_probabilities"],
                 "latency_ms": gen["latency_ms"],
                 "generated_tokens": gen["generated_tokens"],
+                "constrained_decoding": use_constrained,
+                "constrained_steps": int(gen.get("constrained_steps", 0)),
             },
         }
 

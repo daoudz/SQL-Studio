@@ -273,9 +273,12 @@ class MicroSQLInferenceEngine:
         temperature: float = 0.0,
         top_p: float = 0.9,
         seed: int | None = None,
+        constrained_decoder: Any | None = None,
     ) -> dict[str, Any]:
-        """Autoregressive KV-cached neural generation with greedy or nucleus sampling."""
+        """Autoregressive KV-cached neural generation with greedy, nucleus, or constrained decoding."""
         t0 = time.perf_counter()
+        if constrained_decoder is not None:
+            constrained_decoder.reset()
         max_prompt_len = max(8, self.cfg.max_seq_len - 8)
         full_prompt_ids = self.tokenizer.encode(prompt, add_bos=True, add_eos=False)
         if len(full_prompt_ids) > max_prompt_len:
@@ -301,8 +304,17 @@ class MicroSQLInferenceEngine:
         cur_pos = len(prompt_ids)
         max_steps = min(max_new_tokens, self.cfg.max_seq_len - cur_pos)
 
-        for _ in range(max_steps):
-            if temperature <= 1e-5:
+        for step_idx in range(max_steps):
+            remaining = max_steps - step_idx
+            if constrained_decoder is not None:
+                next_id, _ = constrained_decoder.select_next_token(
+                    next_logits,
+                    temperature=temperature,
+                    top_p=top_p,
+                    rng=rng,
+                    remaining_steps=remaining,
+                )
+            elif temperature <= 1e-5:
                 next_id = int(np.argmax(next_logits))
             else:
                 scaled = next_logits / temperature
@@ -317,6 +329,8 @@ class MicroSQLInferenceEngine:
 
             if next_id == self.cfg.eos_token_id or next_id == self.cfg.pad_token_id:
                 break
+            if constrained_decoder is not None:
+                constrained_decoder.step_token(next_id, remaining_steps=remaining)
             generated.append(next_id)
             if cur_pos >= self.cfg.max_seq_len - 1:
                 break
@@ -326,14 +340,19 @@ class MicroSQLInferenceEngine:
 
         text = self.tokenizer.decode(generated, skip_special_tokens=True).strip()
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        return {
+        result: dict[str, Any] = {
             "text": text,
             "generated_tokens": len(generated),
             "prompt_tokens": len(prompt_ids),
             "latency_ms": latency_ms,
             "dialect_probabilities": {DIALECT_LABELS[i]: round(float(d_probs[i]), 4) for i in range(len(DIALECT_LABELS))},
             "issue_probabilities": {ISSUE_LABELS[i]: round(float(i_probs[i]), 4) for i in range(len(ISSUE_LABELS))},
+            "constrained_decoding": constrained_decoder is not None,
         }
+        if constrained_decoder is not None:
+            result["constrained_steps"] = int(constrained_decoder.constrained_steps)
+            result["mask_time_ms"] = round(float(constrained_decoder.mask_time_ms), 2)
+        return result
 
     def model_info(self) -> dict[str, Any]:
         param_count = self.cfg.estimated_param_count()

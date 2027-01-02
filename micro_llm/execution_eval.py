@@ -1083,6 +1083,7 @@ def evaluate_execution(
     max_new_tokens: int = 96,
     timeout_seconds: float = 15.0,
     max_rows: int = 3_000_000,
+    constrained_decoding: bool | None = None,
 ) -> dict[str, Any]:
     """Run deduplicated execution accuracy evaluation on a supported SQLite benchmark."""
     canonical_ds = canonicalize_dataset_name(dataset)
@@ -1090,6 +1091,7 @@ def evaluate_execution(
         raise ValueError(f"Unsupported mode {mode!r}; expected 'neural' or 'hybrid'.")
     if limit is not None and limit <= 0:
         raise ValueError(f"--limit must be a positive integer, got {limit!r}.")
+    use_constrained = (mode == "hybrid") if constrained_decoding is None else bool(constrained_decoding)
 
     t_start = time.perf_counter()
     cdir = Path(eval_cache_dir)
@@ -1138,7 +1140,12 @@ def evaluate_execution(
 
         if mode == "hybrid" and hybrid_service is not None:
             t_gen = time.perf_counter()
-            gen_res = hybrid_service.generate(q_input, dialect="sqlite", schema_tables=schema_tables)
+            gen_res = hybrid_service.generate(
+                q_input,
+                dialect="sqlite",
+                schema_tables=schema_tables,
+                constrained_decoding=use_constrained,
+            )
             pred_sql = str(gen_res.get("sql") or "").strip()
             gen_latencies.append((time.perf_counter() - t_gen) * 1000.0)
         else:
@@ -1150,7 +1157,21 @@ def evaluate_execution(
                 max_prompt_tokens=max_prompt_tokens,
             )
             prompt = engine.tokenizer.format_prompt("generate", "sqlite", effective_q, schema_hint=schema_hint)
-            gen_res = engine.generate(prompt, max_new_tokens=max_new_tokens, temperature=0.0)
+            decoder = None
+            if use_constrained:
+                from micro_llm.constrained_decoding import SQLConstrainedDecoder
+
+                decoder = SQLConstrainedDecoder(
+                    engine.tokenizer,
+                    dialect="sqlite",
+                    schema_tables=schema_tables,
+                )
+            gen_res = engine.generate(
+                prompt,
+                max_new_tokens=max_new_tokens,
+                temperature=0.0,
+                constrained_decoder=decoder,
+            )
             pred_sql = str(gen_res.get("text") or "").strip()
             gen_latencies.append(float(gen_res["latency_ms"]))
 
@@ -1245,6 +1266,7 @@ def evaluate_execution(
         "model_name": engine.cfg.model_name,
         "model_dir": str(Path(model_dir)),
         "mode": mode,
+        "constrained_decoding": use_constrained,
         "dedupe": dedupe_stats.to_dict(),
         "evaluated_count": n_eval,
         "valid_execution_count": valid_exec_count,
@@ -1338,6 +1360,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--max-new-tokens", type=int, default=96, help="Maximum generated tokens per query.")
     parser.add_argument("--timeout", type=float, default=15.0, help="Per-query SQLite execution timeout in seconds.")
+    parser.add_argument("--constrained", dest="constrained_decoding", action="store_true", default=None, help="Enable constrained decoding.")
+    parser.add_argument("--no-constrained", dest="constrained_decoding", action="store_false", help="Disable constrained decoding.")
     parser.add_argument("--output", default=None, help="Optional path to write full JSON evaluation report.")
     parser.add_argument("--json", action="store_true", help="Print full JSON report to stdout.")
     args = parser.parse_args(argv)
@@ -1352,6 +1376,7 @@ def main(argv: list[str] | None = None) -> int:
             mode=args.mode,
             max_new_tokens=args.max_new_tokens,
             timeout_seconds=args.timeout,
+            constrained_decoding=args.constrained_decoding,
         )
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

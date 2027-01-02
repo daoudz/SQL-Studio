@@ -174,6 +174,9 @@ def _aggregate_bucket(records: list[dict[str, Any]]) -> dict[str, Any]:
     valid_execs = sum(1 for r in executable if r["valid_execution"])
     parse_schema_ok = sum(1 for r in answerable if r["parse_schema_match"])
     latencies = [r["latency_ms"] for r in records]
+    repair_rounds_list = [int(r.get("repair_rounds", 0)) for r in records]
+    neural_draft_invalid = sum(1 for r in answerable if not r.get("neural_candidate_valid", False))
+    final_invalid = sum(1 for r in answerable if not r.get("abstained", False) and not r.get("parse_schema_match", False))
 
     return {
         "total_cases": total,
@@ -188,6 +191,10 @@ def _aggregate_bucket(records: list[dict[str, Any]]) -> dict[str, Any]:
         "abstain_count": len(abstained),
         "abstain_rate": round(len(abstained) / total, 4) if total else 0.0,
         "abstain_precision": round(len(true_abstains) / len(abstained), 4) if abstained else None,
+        "total_repair_rounds": sum(repair_rounds_list),
+        "avg_repair_rounds": round(sum(repair_rounds_list) / total, 4) if total else 0.0,
+        "neural_draft_invalid_rate": round(neural_draft_invalid / len(answerable), 4) if answerable else None,
+        "final_invalid_rate": round(final_invalid / len(answerable), 4) if answerable else None,
         "avg_latency_ms": round(sum(latencies) / len(latencies), 2) if latencies else 0.0,
     }
 
@@ -223,6 +230,7 @@ def run_team_eval(
     cases: tuple[GoldenCase, ...] | list[GoldenCase] = ALL_GOLDEN_CASES,
     mode: str = "hybrid",
     model_dir: str | Path | None = None,
+    constrained_decoding: bool = True,
 ) -> dict[str, Any]:
     """Run the full team golden-query evaluation suite against the deterministic SQLite fixture DB."""
     cli = client if client is not None else MicroSQLClient(model_dir=model_dir, mode=mode)
@@ -237,6 +245,7 @@ def run_team_eval(
                 prompt=case.question,
                 dialect=case.dialect,
                 schema_tables=case.schema_tables,
+                constrained_decoding=constrained_decoding,
             )
             elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
@@ -283,6 +292,8 @@ def run_team_eval(
                     "execution_match": execution_match,
                     "confidence": gen.get("confidence"),
                     "repair_rounds": gen.get("repair_rounds", 0),
+                    "neural_candidate_valid": bool(gen.get("neural_candidate_valid", False)),
+                    "constrained_steps": int(gen.get("neural_telemetry", {}).get("constrained_steps", 0)),
                     "latency_ms": elapsed_ms,
                     "exec_error": exec_error,
                 }
@@ -305,6 +316,7 @@ def run_team_eval(
     return {
         "sdk_mode": cli.mode,
         "model_name": cli.engine.cfg.model_name,
+        "constrained_decoding": constrained_decoding,
         "overall": overall,
         "by_dialect": by_dialect,
         "by_complexity": by_complexity,
@@ -359,13 +371,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--mode", choices=["hybrid", "neural"], default="hybrid")
     parser.add_argument("--model-dir", default=None)
+    parser.add_argument("--no-constrained", dest="constrained_decoding", action="store_false", default=True)
     parser.add_argument("--baseline", default=str(DEFAULT_BASELINE_PATH))
     parser.add_argument("--write-baseline", action="store_true", help="Write measured summary to --baseline")
     parser.add_argument("--ci-gate", action="store_true", help="Enforce CI regression gate (exit 1 on failure)")
     parser.add_argument("--output", default=None, help="Optional JSON report output file")
     args = parser.parse_args(argv)
 
-    report = run_team_eval(mode=args.mode, model_dir=args.model_dir)
+    report = run_team_eval(
+        mode=args.mode,
+        model_dir=args.model_dir,
+        constrained_decoding=args.constrained_decoding,
+    )
 
     if args.write_baseline:
         summary_only = {k: v for k, v in report.items() if k != "cases"}

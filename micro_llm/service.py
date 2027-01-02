@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from micro_llm.constrained_decoding import SQLConstrainedDecoder
 from micro_llm.context_pack import ContextPack, SchemaCatalog, build_context_pack
 from micro_llm.inference import MicroSQLInferenceEngine
 from micro_llm.repair import assess_confidence_and_abstain, reconcile_rationale, run_repair_loop
@@ -498,6 +499,7 @@ class MicroSQLLLMService:
         confidence_threshold: float = 0.55,
         allow_abstain: bool = True,
         max_repair_rounds: int = 2,
+        constrained_decoding: bool = True,
     ) -> dict[str, Any]:
         target = SQLDialect.parse(dialect)
         raw_schema = catalog.to_schema_tables() if catalog is not None else (schema_tables if schema_tables else DEFAULT_SCHEMA)
@@ -532,8 +534,19 @@ class MicroSQLLLMService:
         hint_source = context_pack.schema_tables if use_pruned_tables else active_schema
         schema_hint = _compact_schema_hint(hint_source, context_text=grounded_prompt)
         model_prompt = self.engine.tokenizer.format_prompt("generate", target.value, grounded_prompt.strip(), schema_hint=schema_hint)
-        neural_gen = self.engine.generate(model_prompt, max_new_tokens=96, temperature=0.0)
+        decoder = (
+            SQLConstrainedDecoder(self.engine.tokenizer, dialect=target.value, schema_tables=active_schema)
+            if constrained_decoding
+            else None
+        )
+        neural_gen = self.engine.generate(
+            model_prompt,
+            max_new_tokens=96,
+            temperature=0.0,
+            constrained_decoder=decoder,
+        )
         neural_draft = neural_gen["text"]
+        total_constrained_steps = int(neural_gen.get("constrained_steps", 0))
 
         grounded = generate_grounded_sql(grounded_prompt, dialect=target, schema_tables=active_schema)
         expected_tables = {t.split(".")[-1].lower() for t in grounded["tables_used"]} if grounded["tables_used"] else None
@@ -587,7 +600,17 @@ class MicroSQLLLMService:
             repair_prompt = self.engine.tokenizer.format_prompt(
                 "generate", target.value, repair_input, schema_hint=schema_hint
             )
-            regen = self.engine.generate(repair_prompt, max_new_tokens=96, temperature=0.0)
+            regen_decoder = (
+                SQLConstrainedDecoder(self.engine.tokenizer, dialect=target.value, schema_tables=active_schema)
+                if constrained_decoding
+                else None
+            )
+            regen = self.engine.generate(
+                repair_prompt,
+                max_new_tokens=96,
+                temperature=0.0,
+                constrained_decoder=regen_decoder,
+            )
             regen_sql = (regen.get("text") or "").strip()
             if regen_sql:
                 regen_valid, regen_grounded = self._evaluate_neural_candidate(
@@ -692,6 +715,8 @@ class MicroSQLLLMService:
                 "validity_probability": neural_val_score,
                 "latency_ms": neural_gen["latency_ms"],
                 "generated_tokens": neural_gen["generated_tokens"],
+                "constrained_decoding": constrained_decoding,
+                "constrained_steps": total_constrained_steps,
             },
         }
 

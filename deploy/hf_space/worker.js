@@ -15,6 +15,7 @@ const MODEL_FILES = [
 const RUNTIME_FILES = [
   "micro_llm/__init__.py",
   "micro_llm/config.py",
+  "micro_llm/constrained_decoding.py",
   "micro_llm/context_pack.py",
   "micro_llm/tokenizer.py",
   "micro_llm/inference.py",
