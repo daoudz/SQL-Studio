@@ -221,6 +221,53 @@ def sample_candidates_for_question(
     return candidates
 
 
+def is_sql_schema_grounded(
+    sql: str,
+    schema_tables: dict[str, list[str]],
+    schema_hint: str,
+) -> bool:
+    """Return True iff every schema table and column appearing in ``sql`` is present in ``schema_hint``."""
+    if not sql or not schema_tables or not schema_hint:
+        return False
+    hint_tables: set[str] = set()
+    hint_cols: set[str] = set()
+    for part in schema_hint.split(";"):
+        part = part.strip()
+        if "(" not in part or not part.endswith(")"):
+            continue
+        tbl_name, col_str = part[:-1].split("(", 1)
+        tbl_low = tbl_name.strip().split(".")[-1].lower()
+        if tbl_low:
+            hint_tables.add(tbl_low)
+        for col in col_str.split(","):
+            col_low = col.strip().lower()
+            if col_low:
+                hint_cols.add(col_low)
+    if not hint_tables:
+        return False
+
+    sql_low = sql.lower()
+    used_tables = [
+        tbl
+        for tbl in schema_tables
+        if re.search(rf"\b{re.escape(tbl.split('.')[-1].lower())}\b", sql_low)
+    ]
+    if not used_tables:
+        return False
+    if not all(tbl.split(".")[-1].lower() in hint_tables for tbl in used_tables):
+        return False
+
+    used_cols: list[str] = []
+    for tbl in used_tables:
+        for col in schema_tables[tbl]:
+            cl = col.lower()
+            if re.search(rf"\b{re.escape(cl)}\b", sql_low):
+                used_cols.append(cl)
+    if used_cols and not all(c in hint_cols for c in used_cols):
+        return False
+    return True
+
+
 def _diversity_sort_key(sql: str) -> tuple[int, int, str]:
     su = sql.upper()
     has_alias = 1 if (" AS " in su or " T1" in su) else 0
@@ -302,12 +349,26 @@ def build_rft_and_preference_datasets(
     k: int = 8,
     max_rft_per_question: int = 3,
     max_pairs_per_question: int = 3,
+    grounded_only: bool = False,
     seed: int = 42,
 ) -> dict[str, Any]:
     """Run rejection sampling over verified train questions and write RFT + preference-pair JSONLs + manifest."""
     t0 = time.perf_counter()
     rng = random.Random(seed)
     client = MicroSQLClient(model_dir=model_dir, mode="hybrid")
+    tok = client.engine.tokenizer
+
+    def _row_grounded(row: dict[str, Any]) -> bool:
+        if not grounded_only:
+            return True
+        hint, _ = build_schema_hint_for_question(
+            dict(row["schema_tables"]),
+            str(row["question"]),
+            tok,
+            dialect=str(row.get("dialect", "sqlite")),
+            max_prompt_tokens=160,
+        )
+        return is_sql_schema_grounded(str(row["gold_sql"]), dict(row["schema_tables"]), hint)
 
     real_target = int(round(max_questions * real_share))
     syn_target = max(0, max_questions - real_target)
@@ -327,7 +388,7 @@ def build_rft_and_preference_datasets(
                     continue
                 db_id = str(r.get("domain") or "")
                 db_file = db_root / db_id / f"{db_id}.sqlite"
-                if db_file.is_file() and len(r.get("gold_sql", "")) <= 240:
+                if db_file.is_file() and len(r.get("gold_sql", "")) <= 240 and _row_grounded(r):
                     real_pool.append(r)
     rng.shuffle(real_pool)
     selected_real = real_pool[:real_target]
@@ -344,7 +405,7 @@ def build_rft_and_preference_datasets(
                 r = json.loads(line)
                 if r.get("category") == "connect_by":
                     continue
-                if len(r.get("gold_sql", "")) <= 260:
+                if len(r.get("gold_sql", "")) <= 260 and _row_grounded(r):
                     syn_pool.append(r)
     rng.shuffle(syn_pool)
     selected_syn = syn_pool[:syn_target]
@@ -517,6 +578,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-questions", type=int, default=500)
     parser.add_argument("--k", type=int, default=8)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--grounded-only", action="store_true", default=False)
     parser.add_argument("--rft-out", default=str(DEFAULT_RFT_OUT))
     parser.add_argument("--pairs-out", default=str(DEFAULT_PAIRS_OUT))
     parser.add_argument("--manifest-out", default=str(DEFAULT_MANIFEST_OUT))
@@ -526,6 +588,7 @@ def main(argv: list[str] | None = None) -> int:
         model_dir=args.model_dir,
         max_questions=args.max_questions,
         k=args.k,
+        grounded_only=args.grounded_only,
         seed=args.seed,
         rft_output_path=args.rft_out,
         pairs_output_path=args.pairs_out,

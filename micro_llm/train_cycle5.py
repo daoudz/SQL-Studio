@@ -26,6 +26,7 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
+from data_gen.rejection_sample import is_sql_schema_grounded
 from micro_llm.config import DIALECT_LABELS, ISSUE_LABELS, MicroSQLConfig
 from micro_llm.dataset import SQLTrainingSample, build_cycle_train_samples, build_validation_samples
 from micro_llm.evaluate import evaluate_model
@@ -123,16 +124,17 @@ def _make_gen_sample(
     *,
     max_seq_len: int = 256,
     max_new_tokens: int = 96,
-) -> SQLTrainingSample | None:
+    require_schema_grounded: bool = True,
+) -> tuple[SQLTrainingSample | None, str | None]:
     d = dialect.lower().strip()
     if d not in _DIALECT_TO_ID:
-        return None
+        return None, "too_long"
     target_sql = " ".join((sql or "").strip().split())
     if not target_sql:
-        return None
+        return None, "too_long"
     t_ids = tokenizer.encode(target_sql)
     if len(t_ids) + 1 > max_new_tokens:
-        return None
+        return None, "too_long"
 
     # Exact train-eval parity with micro_llm.execution_eval (always reserves max_new_tokens)
     max_prompt_tokens = max(64, max_seq_len - max_new_tokens)
@@ -143,21 +145,26 @@ def _make_gen_sample(
         dialect=d,
         max_prompt_tokens=max_prompt_tokens,
     )
+    if require_schema_grounded and not is_sql_schema_grounded(target_sql, schema_tables, schema_hint):
+        return None, "ungrounded"
     prompt_text = tokenizer.format_prompt("generate", d, eff_q, schema_hint=schema_hint)
     p_ids = [tokenizer.bos_id] + tokenizer.encode(prompt_text)
     if len(p_ids) + len(t_ids) + 1 > max_seq_len:
-        return None
+        return None, "too_long"
 
-    return SQLTrainingSample(
-        task="generate",
-        dialect=d,
-        prompt_text=prompt_text,
-        target_text=target_sql,
-        dialect_id=_DIALECT_TO_ID[d],
-        issue_labels=list(_ZERO_ISSUES),
-        source_sql=target_sql,
-        supervise_dialect_issue=False,
-        validity_label=None,
+    return (
+        SQLTrainingSample(
+            task="generate",
+            dialect=d,
+            prompt_text=prompt_text,
+            target_text=target_sql,
+            dialect_id=_DIALECT_TO_ID[d],
+            issue_labels=list(_ZERO_ISSUES),
+            source_sql=target_sql,
+            supervise_dialect_issue=False,
+            validity_label=None,
+        ),
+        None,
     )
 
 
@@ -167,11 +174,14 @@ def build_cycle5_sft_samples(
     real_jsonl_path: str | Path = DEFAULT_REAL_JSONL,
     synthetic_jsonl_path: str | Path = DEFAULT_SYN_JSONL,
     rft_jsonl_path: str | Path = DEFAULT_RFT_JSONL,
+    extra_rft_paths: list[str | Path] | None = None,
     max_seq_len: int = 256,
     max_synthetic: int = 6000,
     rft_repeat: int = 4,
     anchor_samples: int = 4500,
     max_real_joins: int = 2,
+    bird_simple_repeat: int = 2,
+    require_schema_grounded: bool = True,
     cache_dir: str | Path = DEFAULT_CACHE_DIR,
     seed: int = 42,
 ) -> tuple[list[SQLTrainingSample], dict[str, int]]:
@@ -184,6 +194,7 @@ def build_cycle5_sft_samples(
         "rft_correct": 0,
         "anchor_replay": 0,
         "dropped_complex_joins": 0,
+        "dropped_ungrounded": 0,
         "dropped_too_long": 0,
     }
 
@@ -196,22 +207,29 @@ def build_cycle5_sft_samples(
                 if not line:
                     continue
                 r = json.loads(line)
-                if r["gold_sql"].upper().count(" JOIN ") > max_real_joins:
+                join_cnt = r["gold_sql"].upper().count(" JOIN ")
+                if join_cnt > max_real_joins:
                     counts["dropped_complex_joins"] += 1
                     continue
-                s = _make_gen_sample(
+                s, drop_reason = _make_gen_sample(
                     r["question"],
                     r["gold_sql"],
                     r.get("dialect", "sqlite"),
                     r["schema_tables"],
                     tokenizer,
                     max_seq_len=max_seq_len,
+                    require_schema_grounded=require_schema_grounded,
                 )
                 if s is None:
-                    counts["dropped_too_long"] += 1
+                    if drop_reason == "ungrounded":
+                        counts["dropped_ungrounded"] += 1
+                    else:
+                        counts["dropped_too_long"] += 1
                     continue
-                samples.append(s)
-                counts["real_train"] += 1
+                rep = bird_simple_repeat if (r.get("source") == "bird_train" and join_cnt <= 1) else 1
+                for _ in range(max(1, rep)):
+                    samples.append(s)
+                    counts["real_train"] += 1
 
     # 2. Stratified synthetic multi-dialect subset (Oracle, Teradata, MSSQL, MySQL, SQLite)
     sp = Path(synthetic_jsonl_path)
@@ -221,36 +239,51 @@ def build_cycle5_sft_samples(
         for r in syn_rows:
             if counts["synthetic_train"] >= max_synthetic:
                 break
-            s = _make_gen_sample(
+            s, drop_reason = _make_gen_sample(
                 r["question"],
                 r["gold_sql"],
                 r.get("dialect", "oracle"),
                 r["schema_tables"],
                 tokenizer,
                 max_seq_len=max_seq_len,
+                require_schema_grounded=require_schema_grounded,
             )
             if s is None:
-                counts["dropped_too_long"] += 1
+                if drop_reason == "ungrounded":
+                    counts["dropped_ungrounded"] += 1
+                else:
+                    counts["dropped_too_long"] += 1
                 continue
             samples.append(s)
             counts["synthetic_train"] += 1
 
-    # 3. RFT verified-correct model samples (upweighted)
-    rftp = Path(rft_jsonl_path)
-    if rftp.is_file():
+    # 3. RFT verified-correct model samples (deduped across rounds, upweighted)
+    rft_paths = [Path(rft_jsonl_path)] + [Path(p) for p in (extra_rft_paths or [])]
+    seen_rft: set[tuple[str, str]] = set()
+    for rftp in rft_paths:
+        if not rftp.is_file():
+            continue
         with rftp.open("r", encoding="utf-8") as fh:
             for line in fh:
                 line = line.strip()
                 if not line:
                     continue
                 r = json.loads(line)
-                s = _make_gen_sample(
+                dedupe_key = (
+                    " ".join(str(r["question"]).lower().split()),
+                    " ".join(str(r["sql"]).lower().split()),
+                )
+                if dedupe_key in seen_rft:
+                    continue
+                seen_rft.add(dedupe_key)
+                s, _ = _make_gen_sample(
                     r["question"],
                     r["sql"],
                     r.get("dialect", "sqlite"),
                     r["schema_tables"],
                     tokenizer,
                     max_seq_len=max_seq_len,
+                    require_schema_grounded=require_schema_grounded,
                 )
                 if s is None:
                     continue
@@ -286,6 +319,8 @@ def _tokenize_preference_pairs(
     *,
     only_exec_wrong: bool = True,
     max_pairs_per_question: int = 2,
+    require_schema_grounded: bool = True,
+    balanced_pair_types: bool = True,
 ) -> list[tuple[list[int], int, list[int], int]]:
     items: list[tuple[list[int], int, list[int], int]] = []
     if not pairs_path.is_file():
@@ -303,6 +338,7 @@ def _tokenize_preference_pairs(
         candidate_rows = raw_rows
 
     seen_per_q: dict[str, int] = {}
+    seen_types_per_q: dict[str, dict[str, int]] = {}
     max_prompt_tokens = max(64, max_seq_len - 96)
     for r in candidate_rows:
         d = str(r.get("dialect", "sqlite")).lower()
@@ -311,6 +347,16 @@ def _tokenize_preference_pairs(
         q_norm = " ".join(str(r.get("question", "")).lower().split())
         if max_pairs_per_question > 0 and seen_per_q.get(q_norm, 0) >= max_pairs_per_question:
             continue
+        rej_label = str(r.get("rejected_label") or "unknown")
+        if (
+            not only_exec_wrong
+            and balanced_pair_types
+            and max_pairs_per_question >= 2
+            and rej_label in ("plausible_exec_wrong", "plausible_parse_wrong")
+        ):
+            type_counts = seen_types_per_q.setdefault(q_norm, {})
+            if type_counts.get(rej_label, 0) >= 1:
+                continue
         chosen_sql = " ".join(str(r["chosen_sql"]).strip().split())
         rejected_sql = " ".join(str(r["rejected_sql"]).strip().split())
         if not chosen_sql or not rejected_sql:
@@ -322,6 +368,8 @@ def _tokenize_preference_pairs(
             dialect=d,
             max_prompt_tokens=max_prompt_tokens,
         )
+        if require_schema_grounded and not is_sql_schema_grounded(chosen_sql, r["schema_tables"], schema_hint):
+            continue
         prompt_text = tokenizer.format_prompt("generate", d, eff_q, schema_hint=schema_hint)
         p_ids = [tokenizer.bos_id] + tokenizer.encode(prompt_text)
         c_ids = tokenizer.encode(chosen_sql) + [tokenizer.eos_id]
@@ -332,6 +380,9 @@ def _tokenize_preference_pairs(
             continue
         items.append((full_c, len(p_ids), full_j, len(p_ids)))
         seen_per_q[q_norm] = seen_per_q.get(q_norm, 0) + 1
+        seen_types_per_q.setdefault(q_norm, {})[rej_label] = (
+            seen_types_per_q.setdefault(q_norm, {}).get(rej_label, 0) + 1
+        )
     return items
 
 
@@ -363,6 +414,7 @@ def train_cycle5(
     real_jsonl_path: str | Path = DEFAULT_REAL_JSONL,
     synthetic_jsonl_path: str | Path = DEFAULT_SYN_JSONL,
     rft_jsonl_path: str | Path = DEFAULT_RFT_JSONL,
+    extra_rft_paths: list[str | Path] | None = None,
     pairs_jsonl_path: str | Path = DEFAULT_PAIRS_JSONL,
     cache_dir: str | Path = DEFAULT_CACHE_DIR,
     epochs_sft: int = 2,
@@ -375,10 +427,14 @@ def train_cycle5(
     sft_anchor_weight: float = 1.0,
     max_synthetic: int = 6000,
     anchor_samples: int = 4500,
+    bird_simple_repeat: int = 2,
+    prompt_lm_weight: float = 0.0,
+    require_schema_grounded: bool = True,
     only_exec_wrong: bool = True,
     max_pairs_per_question: int = 2,
     length_normalize_dpo: bool = True,
     max_dpo_margin: float = 1.2,
+    stop_on_pref_acc: float = 0.96,
     export_gguf_flag: bool = True,
     seed: int = 42,
 ) -> dict[str, Any]:
@@ -409,15 +465,20 @@ def train_cycle5(
         real_jsonl_path=real_jsonl_path,
         synthetic_jsonl_path=synthetic_jsonl_path,
         rft_jsonl_path=rft_jsonl_path,
+        extra_rft_paths=extra_rft_paths,
         max_seq_len=cfg.max_seq_len,
         max_synthetic=max_synthetic,
         anchor_samples=anchor_samples,
+        bird_simple_repeat=bird_simple_repeat,
+        require_schema_grounded=require_schema_grounded,
         cache_dir=cache_dir,
         seed=seed,
     )
     print(f"[Cycle 5] SFT mix counts: {mix_counts} (total={len(sft_samples)})", flush=True)
 
-    sft_ds = SQLTorchDataset(sft_samples, tokenizer, max_seq_len=cfg.max_seq_len, prompt_lm_weight=0.05)
+    sft_ds = SQLTorchDataset(
+        sft_samples, tokenizer, max_seq_len=cfg.max_seq_len, prompt_lm_weight=prompt_lm_weight
+    )
     sft_lengths = [len(item[0]) for item in sft_ds.items]
     collate_fn = _make_collate_fn(tokenizer.pad_id)
 
@@ -567,13 +628,15 @@ def train_cycle5(
         max_seq_len=cfg.max_seq_len,
         only_exec_wrong=only_exec_wrong,
         max_pairs_per_question=max_pairs_per_question,
+        require_schema_grounded=require_schema_grounded,
+        balanced_pair_types=True,
     )
     dpo_history: list[dict[str, Any]] = []
     if epochs_dpo > 0 and pair_items:
         print(
             f"[Cycle 5b DPO] Starting {epochs_dpo} epoch(s) on {len(pair_items)} preference pairs "
             f"(beta={beta_dpo}, lr={lr_dpo}, sft_weight={sft_anchor_weight}, length_norm={length_normalize_dpo}, "
-            f"max_margin={max_dpo_margin})...",
+            f"max_margin={max_dpo_margin}, stop_on_pref_acc={stop_on_pref_acc})...",
             flush=True,
         )
         ref_model = copy.deepcopy(model).eval()
@@ -623,7 +686,7 @@ def train_cycle5(
                 for k_st in totals:
                     totals[k_st] += st[k_st]
                 n_b += 1
-                if n_b >= 15 and ((totals["margin"] / n_b) > max_dpo_margin or (totals["pref_acc"] / n_b) > 0.85):
+                if n_b >= 15 and ((totals["margin"] / n_b) > max_dpo_margin or (totals["pref_acc"] / n_b) > stop_on_pref_acc):
                     early_stopped = True
                     break
 
@@ -680,6 +743,10 @@ def train_cycle5(
             "max_pairs_per_question": max_pairs_per_question,
             "length_normalize_dpo": length_normalize_dpo,
             "max_dpo_margin": max_dpo_margin,
+            "stop_on_pref_acc": stop_on_pref_acc,
+            "require_schema_grounded": require_schema_grounded,
+            "bird_simple_repeat": bird_simple_repeat,
+            "prompt_lm_weight": prompt_lm_weight,
         },
         "dpo_history": dpo_history,
         "quantization": q_stats,
@@ -706,21 +773,38 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lr-dpo", type=float, default=8.0e-6)
     parser.add_argument("--beta-dpo", type=float, default=1.0)
     parser.add_argument("--sft-anchor-weight", type=float, default=1.0)
+    parser.add_argument("--rft-jsonl", default=str(DEFAULT_RFT_JSONL))
+    parser.add_argument("--extra-rft-jsonl", action="append", default=[])
+    parser.add_argument("--pairs-jsonl", default=str(DEFAULT_PAIRS_JSONL))
     parser.add_argument("--max-synthetic", type=int, default=6000)
     parser.add_argument("--anchor-samples", type=int, default=4500)
+    parser.add_argument("--bird-simple-repeat", type=int, default=2)
+    parser.add_argument("--prompt-lm-weight", type=float, default=0.0)
+    parser.add_argument("--no-require-schema-grounded", dest="require_schema_grounded", action="store_false", default=True)
     parser.add_argument("--only-exec-wrong", action="store_true", default=True)
     parser.add_argument("--all-pairs", dest="only_exec_wrong", action="store_false")
     parser.add_argument("--max-pairs-per-question", type=int, default=2)
     parser.add_argument("--max-dpo-margin", type=float, default=1.2)
+    parser.add_argument("--stop-on-pref-acc", type=float, default=0.96)
     parser.add_argument("--no-length-normalize-dpo", dest="length_normalize_dpo", action="store_false", default=True)
     parser.add_argument("--no-gguf", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args(argv)
 
+    extra_rft: list[str] = []
+    for item in args.extra_rft_jsonl:
+        for part in str(item).split(","):
+            part = part.strip()
+            if part:
+                extra_rft.append(part)
+
     metrics = train_cycle5(
         base_model_dir=args.base_model_dir,
         output_dir=args.output_dir,
         save_sft_dir=args.save_sft_dir,
+        rft_jsonl_path=args.rft_jsonl,
+        extra_rft_paths=extra_rft or None,
+        pairs_jsonl_path=args.pairs_jsonl,
         epochs_sft=args.epochs_sft,
         epochs_dpo=args.epochs_dpo,
         batch_size_sft=args.batch_size_sft,
@@ -731,10 +815,14 @@ def main(argv: list[str] | None = None) -> int:
         sft_anchor_weight=args.sft_anchor_weight,
         max_synthetic=args.max_synthetic,
         anchor_samples=args.anchor_samples,
+        bird_simple_repeat=args.bird_simple_repeat,
+        prompt_lm_weight=args.prompt_lm_weight,
+        require_schema_grounded=args.require_schema_grounded,
         only_exec_wrong=args.only_exec_wrong,
         max_pairs_per_question=args.max_pairs_per_question,
         length_normalize_dpo=args.length_normalize_dpo,
         max_dpo_margin=args.max_dpo_margin,
+        stop_on_pref_acc=args.stop_on_pref_acc,
         export_gguf_flag=not args.no_gguf,
         seed=args.seed,
     )

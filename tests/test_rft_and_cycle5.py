@@ -8,12 +8,31 @@ from pathlib import Path
 
 import pytest
 
-from data_gen.rejection_sample import evaluate_candidate_against_gold, select_rft_and_pairs
+from data_gen.rejection_sample import (
+    evaluate_candidate_against_gold,
+    is_sql_schema_grounded,
+    select_rft_and_pairs,
+)
 from micro_llm.config import MicroSQLConfig
 from micro_llm.inference import MicroSQLInferenceEngine
 from micro_llm.tokenizer import MicroSQLTokenizer
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
+
+
+def test_is_sql_schema_grounded() -> None:
+    schema_tables = {
+        "cards": ["id", "name", "duelDeck", "borderColor"],
+        "sets": ["id", "code", "block"],
+    }
+    hint = "cards(id,name,duelDeck);sets(id,code)"
+    assert is_sql_schema_grounded("SELECT id FROM cards WHERE duelDeck = 'a'", schema_tables, hint)
+    assert is_sql_schema_grounded("SELECT c.name FROM cards c JOIN sets s ON c.id = s.id", schema_tables, hint)
+    # Column present in full schema but truncated out of hint -> rejected
+    assert not is_sql_schema_grounded("SELECT id FROM cards WHERE borderColor = 'white'", schema_tables, hint)
+    # Table present in full schema but missing from hint -> rejected
+    schema_with_extra = {**schema_tables, "rulings": ["id", "text"]}
+    assert not is_sql_schema_grounded("SELECT id FROM rulings", schema_with_extra, hint)
 
 
 def test_rejection_sampling_labels_correct_plausible_wrong_and_caps_rft(tmp_path: Path) -> None:
