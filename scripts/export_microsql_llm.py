@@ -82,6 +82,26 @@ data/hf_cache/*.jsonl
 # Large cached execution evaluation benchmarks & extracted SQLite databases
 # Re-download anytime via: python -m micro_llm.execution_eval
 data/eval_cache/
+
+# Generated execution-verified training datasets (reproducible via python -m data_gen.pipeline)
+data/generated/*.jsonl
+data/generated/*.db
+!data/generated/manifest.json
+!data/generated/real_manifest.json
+!data/generated/rft_manifest.json
+!data/generated/rft_manifest_v2.json
+!data/generated/cycle5_eval_comparison.json
+!data/generated/prompt11_constrained_eval.json
+!data/generated/prompt13_capacity_comparison.json
+
+# Downloaded real training caches & opt-in local hard-mining logs (never published)
+data/real_cache/
+data/hard_mining/
+
+# Cycle 5 GGUF & unshipped Prompt 13 experimental weights
+models/cycle5/micro_sql_llm.gguf
+models/cycle5_sft/
+models/exp_12m_1024/
 """
 
 STANDALONE_PYPROJECT = """[build-system]
@@ -130,6 +150,7 @@ microsql-llm = "micro_llm.sdk:main"
 microsql-openai-server = "micro_llm.openai_server:main"
 microsql-export-gguf = "micro_llm.export_gguf:main"
 microsql-workflows = "micro_llm.workflows:main"
+microsql-hard-mine = "data_gen.hard_mine_job:main"
 
 [project.urls]
 Homepage = "https://github.com/daoudz/MicroSQL-LLM"
@@ -138,7 +159,7 @@ Repository = "https://github.com/daoudz/MicroSQL-LLM"
 "Parent IDE" = "https://github.com/daoudz/SQL-Studio"
 
 [tool.setuptools.packages.find]
-include = ["micro_llm*", "sql_engine*", "evals*"]
+include = ["micro_llm*", "sql_engine*", "evals*", "data_gen*"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]
@@ -287,6 +308,24 @@ Expected output *(exact same JSON keys and deterministic metric values as [`mode
   "avg_generate_latency_ms": 162.6
 }
 ```
+
+---
+
+### Phase 2: Execution-Verified Data, Cycle 5, Constrained Decoding & Hard Mining (Prompts 8–13)
+
+- **Verified data & licence manifest** ([`data/MANIFEST.md`](data/MANIFEST.md)): `20,000` original synthetic SQL rows (Apache-2.0) + `14,950` train-only real rows (`BIRD/Spider/CoSQL train`, CC BY-SA 4.0, `formula_1` excluded, raw JSONLs gitignored).
+- **Constrained decoding** (`micro_llm/constrained_decoding.py`, default ON in hybrid): pure-NumPy schema/dialect/date/balance masking (`<+20%` overhead).
+- **Hard-example mining loop** (`micro_llm/hard_mining.py`, `data_gen/hard_mine_job.py`): opt-in local logging, weekly verified conversion, `failure_class_counts` in eval output.
+- **12.6M / 1024-ctx experiment** (`DO_NOT_SHIP`): `11.23 MB` INT8 (`<25 MB`), CPU-undertrained (`PPL 15.942`); **`4.0M / 256` kept as embedded tier**.
+
+| Model / Mode | INT8 Size | `KaggleDBQA` (`N=185`, neural) | `BIRD mini-dev` (`N=500`, neural) | Fixture CI Gate (`hybrid`) |
+| :--- | ---: | :--- | :--- | :--- |
+| **`models` (`4.0M` v2)** | `3.61 MB` | valid `13.51%`, match **`0/185` (`0.00%`)** | valid `9.80%`, match `0/500` (`0.00%`) | `36/43` (`83.72%`) |
+| `models/cycle5` (`4.0M` c5, unconstrained) | `3.61 MB` | valid `18.38%`, match **`6/185` (`3.24%`)** | valid `15.00%`, match `0/500` (`0.00%`) | `37/43` (`86.05%`) |
+| **`models/cycle5` (`4.0M` c5 + constrained)** | `3.61 MB` | valid **`38.38%`**, match **`8/185` (`4.32%`)** | valid **`34.60%`**, match `0/500` (`0.00%`) | **`38/43` (`88.37%`)** |
+| `12.6M / 1024` exp (`DO_NOT_SHIP`) | `11.23 MB` | valid `20.54%`, match `1/185` (`0.54%`) | valid `11.60%`, match `0/500` (`0.00%`) | `41/43` (`95.35%`) |
+
+*(Full JSON evidence in `data/generated/`: `cycle5_eval_comparison.json`, `prompt11_constrained_eval.json`, `prompt13_capacity_comparison.json`.)*
 
 ---
 
@@ -880,6 +919,7 @@ def export_subproject(output_dir: Path) -> None:
     _copy_py_package(REPO_ROOT / "micro_llm", output_dir / "micro_llm")
     _copy_py_package(REPO_ROOT / "sql_engine", output_dir / "sql_engine")
     _copy_py_package(REPO_ROOT / "evals", output_dir / "evals")
+    _copy_py_package(REPO_ROOT / "data_gen", output_dir / "data_gen")
     if (REPO_ROOT / "evals" / "baseline_metrics.json").exists():
         shutil.copy2(
             REPO_ROOT / "evals" / "baseline_metrics.json",
@@ -893,6 +933,14 @@ def export_subproject(output_dir: Path) -> None:
         src = REPO_ROOT / "models" / name
         if src.exists():
             shutil.copy2(src, models_dst / name)
+    c5_src = REPO_ROOT / "models" / "cycle5"
+    if c5_src.is_dir():
+        c5_dst = models_dst / "cycle5"
+        c5_dst.mkdir(parents=True, exist_ok=True)
+        for name in ("config.json", "tokenizer.json", "micro_sql_llm.npz", "cycle5_metrics.json"):
+            src = c5_src / name
+            if src.exists():
+                shutil.copy2(src, c5_dst / name)
 
     # 3. Root Modelfile + deploy/ dialect Modelfiles & LM Studio preset
     cfg = MicroSQLConfig.load(REPO_ROOT / "models" / "config.json")
@@ -915,11 +963,27 @@ def export_subproject(output_dir: Path) -> None:
             if item.is_file() and item.suffix not in (".pyc", ".pyo"):
                 shutil.copy2(item, space_dst / item.name)
 
-    # 4. Dataset provenance & frozen held-out eval metadata
+    # 4. Dataset provenance, Phase 2 manifests & frozen held-out eval metadata
     hf_dst = output_dir / "data" / "hf_cache"
     hf_dst.mkdir(parents=True, exist_ok=True)
     for name in HF_METADATA_FILES:
         shutil.copy2(REPO_ROOT / "data" / "hf_cache" / name, hf_dst / name)
+    if (REPO_ROOT / "data" / "MANIFEST.md").is_file():
+        shutil.copy2(REPO_ROOT / "data" / "MANIFEST.md", output_dir / "data" / "MANIFEST.md")
+    gen_dst = output_dir / "data" / "generated"
+    gen_dst.mkdir(parents=True, exist_ok=True)
+    for name in (
+        "manifest.json",
+        "real_manifest.json",
+        "rft_manifest.json",
+        "rft_manifest_v2.json",
+        "cycle5_eval_comparison.json",
+        "prompt11_constrained_eval.json",
+        "prompt13_capacity_comparison.json",
+    ):
+        src_j = REPO_ROOT / "data" / "generated" / name
+        if src_j.is_file():
+            shutil.copy2(src_j, gen_dst / name)
 
     # 5. License, config & docs
     shutil.copy2(REPO_ROOT / "LICENSE", output_dir / "LICENSE")
@@ -952,6 +1016,12 @@ def export_subproject(output_dir: Path) -> None:
         "test_repair_and_abstain.py",
         "test_dialect_packs.py",
         "test_evals_and_workflows.py",
+        "test_data_gen.py",
+        "test_real_ingest.py",
+        "test_rft_and_cycle5.py",
+        "test_constrained_decoding.py",
+        "test_hard_mining.py",
+        "test_capacity_experiment.py",
     ):
         src_test = REPO_ROOT / "tests" / test_name
         if src_test.exists():

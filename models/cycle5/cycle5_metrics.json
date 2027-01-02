@@ -1,0 +1,94 @@
+{
+  "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+  "generated_at_utc": "2027-01-02T10:10:14.612521+00:00",
+  "warm_started_from": "models",
+  "seed": 42,
+  "sft_mix_counts": {
+    "real_train": 14188,
+    "synthetic_train": 5000,
+    "rft_correct": 1448,
+    "anchor_replay": 3500,
+    "dropped_complex_joins": 356,
+    "dropped_ungrounded": 2789,
+    "dropped_too_long": 3462
+  },
+  "selected_sft_epoch": 1,
+  "sft_history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.4844,
+      "epoch_seconds": 560.94,
+      "val_lm_loss": 0.7828,
+      "val_gen_ppl": 1.622,
+      "val_raw_dialect_acc": 1.0,
+      "val_raw_issue_f1": 1.0,
+      "val_validity_acc": 0.993
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.2683,
+      "epoch_seconds": 557.83,
+      "val_lm_loss": 0.7953,
+      "val_gen_ppl": 1.632,
+      "val_raw_dialect_acc": 1.0,
+      "val_raw_issue_f1": 1.0,
+      "val_validity_acc": 0.993
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.2066,
+      "epoch_seconds": 559.37,
+      "val_lm_loss": 0.8082,
+      "val_gen_ppl": 1.651,
+      "val_raw_dialect_acc": 1.0,
+      "val_raw_issue_f1": 1.0,
+      "val_validity_acc": 0.993
+    }
+  ],
+  "preference_pairs_used": 736,
+  "dpo_config": {
+    "epochs_dpo": 1,
+    "lr_dpo": 1e-05,
+    "beta_dpo": 1.0,
+    "sft_anchor_weight": 1.0,
+    "only_exec_wrong": false,
+    "max_pairs_per_question": 2,
+    "length_normalize_dpo": true,
+    "max_dpo_margin": 0.8,
+    "stop_on_pref_acc": 0.96,
+    "require_schema_grounded": true,
+    "bird_simple_repeat": 2,
+    "prompt_lm_weight": 0.0
+  },
+  "dpo_history": [
+    {
+      "epoch": 1,
+      "steps_run": 46,
+      "early_stopped": false,
+      "loss": 1.0217,
+      "dpo_loss": 0.649,
+      "sft_loss": 0.3728,
+      "pref_acc": 0.7609,
+      "margin": 0.0963,
+      "epoch_seconds": 61.47,
+      "val_lm_loss": 0.7858,
+      "val_gen_ppl": 1.627,
+      "val_raw_dialect_acc": 1.0,
+      "val_raw_issue_f1": 1.0,
+      "val_validity_acc": 0.993
+    }
+  ],
+  "quantization": {
+    "output_path": "models\\cycle5\\micro_sql_llm.npz",
+    "param_count": 4005136,
+    "fp32_bytes": 16020544,
+    "quantized_disk_bytes": 3780694,
+    "compression_ratio": 4.24
+  },
+  "gguf": {
+    "valid": true,
+    "bytes": 4318688,
+    "errors": []
+  },
+  "total_seconds": 1784.42
+}

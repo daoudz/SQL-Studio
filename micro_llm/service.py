@@ -6,7 +6,9 @@ import re
 from pathlib import Path
 from typing import Any
 
+from micro_llm.constrained_decoding import SQLConstrainedDecoder
 from micro_llm.context_pack import ContextPack, SchemaCatalog, build_context_pack
+from micro_llm.hard_mining import HardExampleLogger
 from micro_llm.inference import MicroSQLInferenceEngine
 from micro_llm.repair import assess_confidence_and_abstain, reconcile_rationale, run_repair_loop
 from sql_engine.dialects import SQLDialect
@@ -125,9 +127,34 @@ def _compact_schema_hint(
 class MicroSQLLLMService:
     """Enterprise SQL Intelligence Service backed by quantized Micro-SQL-LLM + Dialect AST Engine."""
 
-    def __init__(self, model_dir: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        model_dir: str | Path | None = None,
+        hard_mining_log: str | Path | None = None,
+    ) -> None:
         self.model_dir = Path(model_dir) if model_dir else DEFAULT_MODEL_DIR
         self.engine = MicroSQLInferenceEngine.load(self.model_dir)
+        self.hard_miner = HardExampleLogger(hard_mining_log)
+
+    def log_correction(
+        self,
+        *,
+        question: str,
+        dialect: str,
+        schema_tables: dict[str, list[str]] | None,
+        failed_sql: str,
+        corrected_sql: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """Record an explicit user SQL correction to the opt-in local hard-mining log."""
+        return self.hard_miner.log_user_correction(
+            dialect=dialect,
+            question=question,
+            schema_tables=schema_tables,
+            failed_sql=failed_sql,
+            corrected_sql=corrected_sql,
+            metadata=metadata,
+        )
 
     def model_info(self) -> dict[str, Any]:
         return self.engine.model_info()
@@ -245,6 +272,13 @@ class MicroSQLLLMService:
             schema_tables=schema_tables,
             strict_schema=strict_schema,
         ).to_dict()
+        if self.hard_miner.enabled and not symbolic["valid"]:
+            self.hard_miner.log_validator_rejection(
+                dialect=target.value,
+                schema_tables=schema_tables,
+                failed_sql=sql.strip(),
+                validator_codes=[i["code"] for i in symbolic.get("issues", []) if i.get("severity") == "ERROR"],
+            )
         return {
             **symbolic,
             "neural_validity_score": val_analysis["validity_probability"],
@@ -498,6 +532,7 @@ class MicroSQLLLMService:
         confidence_threshold: float = 0.55,
         allow_abstain: bool = True,
         max_repair_rounds: int = 2,
+        constrained_decoding: bool = True,
     ) -> dict[str, Any]:
         target = SQLDialect.parse(dialect)
         raw_schema = catalog.to_schema_tables() if catalog is not None else (schema_tables if schema_tables else DEFAULT_SCHEMA)
@@ -532,8 +567,19 @@ class MicroSQLLLMService:
         hint_source = context_pack.schema_tables if use_pruned_tables else active_schema
         schema_hint = _compact_schema_hint(hint_source, context_text=grounded_prompt)
         model_prompt = self.engine.tokenizer.format_prompt("generate", target.value, grounded_prompt.strip(), schema_hint=schema_hint)
-        neural_gen = self.engine.generate(model_prompt, max_new_tokens=96, temperature=0.0)
+        decoder = (
+            SQLConstrainedDecoder(self.engine.tokenizer, dialect=target.value, schema_tables=active_schema)
+            if constrained_decoding
+            else None
+        )
+        neural_gen = self.engine.generate(
+            model_prompt,
+            max_new_tokens=96,
+            temperature=0.0,
+            constrained_decoder=decoder,
+        )
         neural_draft = neural_gen["text"]
+        total_constrained_steps = int(neural_gen.get("constrained_steps", 0))
 
         grounded = generate_grounded_sql(grounded_prompt, dialect=target, schema_tables=active_schema)
         expected_tables = {t.split(".")[-1].lower() for t in grounded["tables_used"]} if grounded["tables_used"] else None
@@ -587,7 +633,17 @@ class MicroSQLLLMService:
             repair_prompt = self.engine.tokenizer.format_prompt(
                 "generate", target.value, repair_input, schema_hint=schema_hint
             )
-            regen = self.engine.generate(repair_prompt, max_new_tokens=96, temperature=0.0)
+            regen_decoder = (
+                SQLConstrainedDecoder(self.engine.tokenizer, dialect=target.value, schema_tables=active_schema)
+                if constrained_decoding
+                else None
+            )
+            regen = self.engine.generate(
+                repair_prompt,
+                max_new_tokens=96,
+                temperature=0.0,
+                constrained_decoder=regen_decoder,
+            )
             regen_sql = (regen.get("text") or "").strip()
             if regen_sql:
                 regen_valid, regen_grounded = self._evaluate_neural_candidate(
@@ -669,6 +725,36 @@ class MicroSQLLLMService:
         else:
             final_tables_used = grounded["tables_used"]
 
+        if self.hard_miner.enabled:
+            issue_codes = [i["code"] for i in validation.get("issues", []) if i.get("severity") == "ERROR"]
+            if assessment.abstained:
+                self.hard_miner.log_abstention(
+                    dialect=target.value,
+                    question=prompt,
+                    schema_tables=active_schema,
+                    abstain_reason=assessment.abstain_reason,
+                    failed_sql=candidate_sql,
+                    validator_codes=issue_codes,
+                )
+            elif repair_log:
+                self.hard_miner.log_repair(
+                    dialect=target.value,
+                    question=prompt,
+                    schema_tables=active_schema,
+                    failed_sql=candidate_sql,
+                    corrected_sql=final_sql if validation.get("valid") else None,
+                    repair_log=repair_log,
+                    validator_codes=issue_codes,
+                )
+            elif not validation.get("valid"):
+                self.hard_miner.log_validator_rejection(
+                    dialect=target.value,
+                    question=prompt,
+                    schema_tables=active_schema,
+                    failed_sql=final_sql or candidate_sql,
+                    validator_codes=issue_codes,
+                )
+
         return {
             "dialect": target.value,
             "sql": final_sql,
@@ -692,6 +778,8 @@ class MicroSQLLLMService:
                 "validity_probability": neural_val_score,
                 "latency_ms": neural_gen["latency_ms"],
                 "generated_tokens": neural_gen["generated_tokens"],
+                "constrained_decoding": constrained_decoding,
+                "constrained_steps": total_constrained_steps,
             },
         }
 

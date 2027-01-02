@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "generated_at_utc": "2027-01-02T09:40:23.137025+00:00",
+  "seed": 102,
+  "k_per_question": 8,
+  "questions_selected_real": 384,
+  "questions_selected_synthetic": 216,
+  "questions_total": 600,
+  "questions_with_correct_candidate": 283,
+  "questions_with_preference_pairs": 547,
+  "total_candidates_evaluated": 4800,
+  "candidate_labels": {
+    "correct": 1559,
+    "invalid": 390,
+    "plausible_exec_wrong": 1566,
+    "plausible_parse_wrong": 1285
+  },
+  "rft_rows": 338,
+  "rft_origins": {
+    "hybrid": 102,
+    "neural_t0.00": 146,
+    "neural_t0.25": 17,
+    "neural_t0.45": 17,
+    "neural_t0.65": 13,
+    "neural_t0.80": 18,
+    "neural_t0.95": 11,
+    "neural_t1.15": 14
+  },
+  "rft_sha256": "a9a2dc880f0daa809f047449db5457b7276621d581d477f8b9f51af71ae1e94a",
+  "preference_pairs": 1360,
+  "pair_chosen_sources": {
+    "gold_sql": 937,
+    "hybrid": 79,
+    "neural_t0.00": 222,
+    "neural_t0.25": 35,
+    "neural_t0.45": 28,
+    "neural_t0.65": 25,
+    "neural_t0.80": 15,
+    "neural_t0.95": 15,
+    "neural_t1.15": 4
+  },
+  "pair_rejected_labels": {
+    "plausible_exec_wrong": 1052,
+    "plausible_parse_wrong": 308
+  },
+  "pairs_sha256": "31237bfd2f926d64377845c9449d5ff9243612b982bea2a95663422f76dd97c3",
+  "elapsed_seconds": 437.8
+}

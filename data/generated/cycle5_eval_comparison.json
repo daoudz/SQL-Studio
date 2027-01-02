@@ -1,0 +1,957 @@
+{
+  "checkpoint": "Phase 2 / Prompt 10 \u2014 Cycle 5 v3 (schema-grounded SFT + Round-2 on-policy RFT + balanced DPO)",
+  "acceptance_status": {
+    "overall": "PARTIAL",
+    "kaggledbqa_exec_match_gt_0": true,
+    "bird_mini_dev_exec_match_gt_0": false,
+    "fixture_ci_gate_passed": true,
+    "notes": "Cycle 5 v3 substantially beat Cycle 5 v2 across pure-neural benchmarks: KaggleDBQA exec match rose 0/185 -> 4/185 (v2) -> 6/185 (v3, +3.24pp vs baseline; DPO lifted SFT 4 -> 6/185!), BIRD mini-dev valid execution jumped 49/500 (v2 base) / 45/500 (c5 v2) -> 65/500 (v3 SFT) -> 75/500 (v3 SFT+DPO, 15.00%, +66.7% vs c5 v2), no_such_table dropped 90 -> 60 (-33%), syntax_error dropped 90 -> 75 (-17%), frozen_eval AST improved 77.67% -> 79.33% (gen 81.16ms -> 69.19ms), and fixture hybrid CI gate reached 37/43 (86.05%) with 43/43 (100%) valid execution (152.18ms). BIRD mini-dev execution match remained 0/500; 248/425 (58.4%) of errors are no_such_column and 308/425 (72.5%) are identifier hallucinations, directly motivating Prompt 11 (constrained decoding)."
+  },
+  "round2_rft_manifest": {
+    "questions_total": 600,
+    "questions_with_correct_candidate": 283,
+    "rft_rows": 338,
+    "preference_pairs": 1360,
+    "pair_rejected_labels": {
+      "plausible_exec_wrong": 1052,
+      "plausible_parse_wrong": 308
+    }
+  },
+  "v2_baseline_summary": {
+    "training_summary": {
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "generated_at_utc": "2027-01-02T09:17:21.849428+00:00",
+      "warm_started_from": "models",
+      "seed": 42,
+      "sft_mix_counts": {
+        "real_train": 13515,
+        "synthetic_train": 6000,
+        "rft_correct": 104,
+        "anchor_replay": 4500,
+        "dropped_complex_joins": 356,
+        "dropped_too_long": 3920
+      },
+      "selected_sft_epoch": 2,
+      "sft_history": [
+        {
+          "epoch": 1,
+          "train_loss": 0.6747,
+          "epoch_seconds": 577.32,
+          "val_lm_loss": 0.7518,
+          "val_gen_ppl": 1.593,
+          "val_raw_dialect_acc": 1.0,
+          "val_raw_issue_f1": 1.0,
+          "val_validity_acc": 0.993
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.4573,
+          "epoch_seconds": 593.46,
+          "val_lm_loss": 0.7485,
+          "val_gen_ppl": 1.586,
+          "val_raw_dialect_acc": 1.0,
+          "val_raw_issue_f1": 1.0,
+          "val_validity_acc": 0.993
+        }
+      ],
+      "preference_pairs_used": 757,
+      "dpo_config": {
+        "epochs_dpo": 1,
+        "lr_dpo": 8e-06,
+        "beta_dpo": 1.0,
+        "sft_anchor_weight": 1.0,
+        "only_exec_wrong": true,
+        "max_pairs_per_question": 2,
+        "length_normalize_dpo": true,
+        "max_dpo_margin": 1.2
+      },
+      "dpo_history": [
+        {
+          "epoch": 1,
+          "steps_run": 15,
+          "early_stopped": true,
+          "loss": 0.9799,
+          "dpo_loss": 0.6794,
+          "sft_loss": 0.3005,
+          "pref_acc": 0.8542,
+          "margin": 0.0282,
+          "epoch_seconds": 20.65,
+          "val_lm_loss": 0.7501,
+          "val_gen_ppl": 1.59,
+          "val_raw_dialect_acc": 1.0,
+          "val_raw_issue_f1": 1.0,
+          "val_validity_acc": 0.993
+        }
+      ],
+      "quantization": {
+        "output_path": "models\\cycle5\\micro_sql_llm.npz",
+        "param_count": 4005136,
+        "fp32_bytes": 16020544,
+        "quantized_disk_bytes": 3780549,
+        "compression_ratio": 4.24
+      },
+      "gguf": {
+        "valid": true,
+        "bytes": 4318688,
+        "errors": []
+      },
+      "total_seconds": 1227.84
+    },
+    "bird_mini_dev_neural": {
+      "dataset": "birdsql/bird_mini_dev",
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "mode": "neural",
+      "evaluated_count": 500,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 45,
+      "valid_execution_rate": 0.09,
+      "execution_match_count": 0,
+      "execution_match_rate": 0.0,
+      "ordered_match_count": 0,
+      "ordered_gold_count": 169,
+      "unordered_match_count": 0,
+      "unordered_gold_count": 331,
+      "avg_generate_latency_ms": 131.01,
+      "avg_exec_latency_ms": 2.54,
+      "error_categories": {
+        "no_such_column": 241,
+        "syntax_error": 90,
+        "no_such_table": 90,
+        "OperationalError": 30,
+        "ambiguous_column": 3,
+        "no_such_function": 1
+      },
+      "sample_matches": []
+    },
+    "kaggledbqa_neural": {
+      "dataset": "KaggleDBQA",
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "mode": "neural",
+      "evaluated_count": 185,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 32,
+      "valid_execution_rate": 0.173,
+      "execution_match_count": 4,
+      "execution_match_rate": 0.0216,
+      "ordered_match_count": 1,
+      "ordered_gold_count": 87,
+      "unordered_match_count": 3,
+      "unordered_gold_count": 98,
+      "avg_generate_latency_ms": 85.68,
+      "avg_exec_latency_ms": 1.68,
+      "error_categories": {
+        "no_such_table": 79,
+        "no_such_column": 53,
+        "syntax_error": 15,
+        "OperationalError": 4,
+        "ambiguous_column": 2
+      },
+      "sample_matches": [
+        {
+          "id": "GeoNuclearData_9",
+          "db_id": "GeoNuclearData",
+          "question": "Which country is Chinon-A3 in?",
+          "pred_sql": "SELECT Country FROM nuclear_power_plants WHERE Name = 'Chinon-A3'",
+          "gold_sql": "SELECT Country FROM nuclear_power_plants WHERE Name = \"Chinon-A3\"",
+          "ordered": false,
+          "row_count": 1
+        },
+        {
+          "id": "GeoNuclearData_14",
+          "db_id": "GeoNuclearData",
+          "question": "What is the maximum capacity of existing pressurized water reactor?",
+          "pred_sql": "SELECT MAX(capacity) FROM nuclear_power_plants",
+          "gold_sql": "SELECT max(Capacity) FROM nuclear_power_plants WHERE ReactorType = \"PWR\" and Status = \"Operational\"",
+          "ordered": false,
+          "row_count": 1
+        },
+        {
+          "id": "GreaterManchesterCrime_4",
+          "db_id": "GreaterManchesterCrime",
+          "question": "How many crimes has been conducted?",
+          "pred_sql": "SELECT COUNT(*) FROM GreaterManchesterCrime",
+          "gold_sql": "SELECT count(*) FROM GreaterManchesterCrime",
+          "ordered": false,
+          "row_count": 1
+        },
+        {
+          "id": "TheHistoryofBaseball_26",
+          "db_id": "TheHistoryofBaseball",
+          "question": "Who is the player had the highest salary in 2015?",
+          "pred_sql": "SELECT player_id FROM salary WHERE year = 2015 ORDER BY salary DESC LIMIT 1",
+          "gold_sql": "SELECT player_id FROM salary WHERE year = \"2015\" ORDER BY salary DESC LIMIT 1",
+          "ordered": true,
+          "row_count": 1
+        }
+      ]
+    },
+    "kaggledbqa_hybrid": {
+      "dataset": "KaggleDBQA",
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "mode": "hybrid",
+      "evaluated_count": 185,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 97,
+      "valid_execution_rate": 0.5243,
+      "execution_match_count": 2,
+      "execution_match_rate": 0.0108,
+      "ordered_match_count": 0,
+      "ordered_gold_count": 87,
+      "unordered_match_count": 2,
+      "unordered_gold_count": 98,
+      "avg_generate_latency_ms": 93.07,
+      "avg_exec_latency_ms": 479.81,
+      "error_categories": {
+        "empty_sql": 72,
+        "timeout": 14,
+        "syntax_error": 2
+      },
+      "sample_matches": [
+        {
+          "id": "GeoNuclearData_9",
+          "db_id": "GeoNuclearData",
+          "question": "Which country is Chinon-A3 in?",
+          "pred_sql": "SELECT country\nFROM nuclear_power_plants\nWHERE Name = 'Chinon-A3'",
+          "gold_sql": "SELECT Country FROM nuclear_power_plants WHERE Name = \"Chinon-A3\"",
+          "ordered": false,
+          "row_count": 1
+        },
+        {
+          "id": "GeoNuclearData_14",
+          "db_id": "GeoNuclearData",
+          "question": "What is the maximum capacity of existing pressurized water reactor?",
+          "pred_sql": "SELECT MAX(Capacity)\nFROM nuclear_power_plants",
+          "gold_sql": "SELECT max(Capacity) FROM nuclear_power_plants WHERE ReactorType = \"PWR\" and Status = \"Operational\"",
+          "ordered": false,
+          "row_count": 1
+        }
+      ]
+    },
+    "frozen_eval": {
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "parameters": 4005136,
+      "quantized_disk_bytes": 3780549,
+      "generate_completion_loss": 0.6509,
+      "generate_completion_perplexity": 1.917,
+      "generate_completion_token_accuracy": 0.8483,
+      "generate_ast_schema_pass_rate": 0.7767,
+      "generate_basic_sql_pass_rate": 0.852,
+      "raw_dialect_accuracy": 1.0,
+      "raw_issue_f1": 1.0,
+      "validity_accuracy": 0.997,
+      "avg_analyze_latency_ms": 9.58,
+      "avg_generate_latency_ms": 81.16
+    },
+    "fixture_ci_gate_hybrid": {
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "overall": {
+        "total_cases": 51,
+        "answerable_cases": 47,
+        "executable_cases": 43,
+        "execution_match_count": 37,
+        "execution_match_rate": 0.8605,
+        "valid_execution_count": 42,
+        "valid_execution_rate": 0.9767,
+        "parse_schema_match_count": 47,
+        "parse_schema_match_rate": 1.0,
+        "abstain_count": 4,
+        "abstain_rate": 0.0784,
+        "abstain_precision": 1.0,
+        "avg_latency_ms": 125.23
+      },
+      "prompt0_passed": true,
+      "prompt0_checks": "6/6",
+      "ci_gate_passed": true
+    }
+  },
+  "training_summary": {
+    "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+    "generated_at_utc": "2027-01-02T10:10:14.612521+00:00",
+    "warm_started_from": "models",
+    "seed": 42,
+    "sft_mix_counts": {
+      "real_train": 14188,
+      "synthetic_train": 5000,
+      "rft_correct": 1448,
+      "anchor_replay": 3500,
+      "dropped_complex_joins": 356,
+      "dropped_ungrounded": 2789,
+      "dropped_too_long": 3462
+    },
+    "selected_sft_epoch": 1,
+    "sft_history": [
+      {
+        "epoch": 1,
+        "train_loss": 0.4844,
+        "epoch_seconds": 560.94,
+        "val_lm_loss": 0.7828,
+        "val_gen_ppl": 1.622,
+        "val_raw_dialect_acc": 1.0,
+        "val_raw_issue_f1": 1.0,
+        "val_validity_acc": 0.993
+      },
+      {
+        "epoch": 2,
+        "train_loss": 0.2683,
+        "epoch_seconds": 557.83,
+        "val_lm_loss": 0.7953,
+        "val_gen_ppl": 1.632,
+        "val_raw_dialect_acc": 1.0,
+        "val_raw_issue_f1": 1.0,
+        "val_validity_acc": 0.993
+      },
+      {
+        "epoch": 3,
+        "train_loss": 0.2066,
+        "epoch_seconds": 559.37,
+        "val_lm_loss": 0.8082,
+        "val_gen_ppl": 1.651,
+        "val_raw_dialect_acc": 1.0,
+        "val_raw_issue_f1": 1.0,
+        "val_validity_acc": 0.993
+      }
+    ],
+    "preference_pairs_used": 736,
+    "dpo_config": {
+      "epochs_dpo": 1,
+      "lr_dpo": 1e-05,
+      "beta_dpo": 1.0,
+      "sft_anchor_weight": 1.0,
+      "only_exec_wrong": false,
+      "max_pairs_per_question": 2,
+      "length_normalize_dpo": true,
+      "max_dpo_margin": 0.8,
+      "stop_on_pref_acc": 0.96,
+      "require_schema_grounded": true,
+      "bird_simple_repeat": 2,
+      "prompt_lm_weight": 0.0
+    },
+    "dpo_history": [
+      {
+        "epoch": 1,
+        "steps_run": 46,
+        "early_stopped": false,
+        "loss": 1.0217,
+        "dpo_loss": 0.649,
+        "sft_loss": 0.3728,
+        "pref_acc": 0.7609,
+        "margin": 0.0963,
+        "epoch_seconds": 61.47,
+        "val_lm_loss": 0.7858,
+        "val_gen_ppl": 1.627,
+        "val_raw_dialect_acc": 1.0,
+        "val_raw_issue_f1": 1.0,
+        "val_validity_acc": 0.993
+      }
+    ],
+    "quantization": {
+      "output_path": "models\\cycle5\\micro_sql_llm.npz",
+      "param_count": 4005136,
+      "fp32_bytes": 16020544,
+      "quantized_disk_bytes": 3780694,
+      "compression_ratio": 4.24
+    },
+    "gguf": {
+      "valid": true,
+      "bytes": 4318688,
+      "errors": []
+    },
+    "total_seconds": 1784.42
+  },
+  "bird_mini_dev_neural": {
+    "before_v2": {
+      "dataset": "birdsql/bird_mini_dev",
+      "model_name": "MicroSQL-LM-4.0M-INT8-v2",
+      "mode": "neural",
+      "evaluated_count": 500,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 49,
+      "valid_execution_rate": 0.098,
+      "execution_match_count": 0,
+      "execution_match_rate": 0.0,
+      "ordered_match_count": 0,
+      "ordered_gold_count": 169,
+      "unordered_match_count": 0,
+      "unordered_gold_count": 331,
+      "avg_generate_latency_ms": 125.49,
+      "avg_exec_latency_ms": 3.07,
+      "error_categories": {
+        "no_such_column": 192,
+        "syntax_error": 140,
+        "no_such_table": 58,
+        "OperationalError": 53,
+        "ambiguous_column": 6,
+        "no_such_function": 2
+      },
+      "sample_matches": []
+    },
+    "cycle5_v2": {
+      "dataset": "birdsql/bird_mini_dev",
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "mode": "neural",
+      "evaluated_count": 500,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 45,
+      "valid_execution_rate": 0.09,
+      "execution_match_count": 0,
+      "execution_match_rate": 0.0,
+      "ordered_match_count": 0,
+      "ordered_gold_count": 169,
+      "unordered_match_count": 0,
+      "unordered_gold_count": 331,
+      "avg_generate_latency_ms": 131.01,
+      "avg_exec_latency_ms": 2.54,
+      "error_categories": {
+        "no_such_column": 241,
+        "syntax_error": 90,
+        "no_such_table": 90,
+        "OperationalError": 30,
+        "ambiguous_column": 3,
+        "no_such_function": 1
+      },
+      "sample_matches": []
+    },
+    "stage5a_sft_v3": {
+      "dataset": "birdsql/bird_mini_dev",
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5-sft",
+      "mode": "neural",
+      "evaluated_count": 500,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 65,
+      "valid_execution_rate": 0.13,
+      "execution_match_count": 0,
+      "execution_match_rate": 0.0,
+      "ordered_match_count": 0,
+      "ordered_gold_count": 169,
+      "unordered_match_count": 0,
+      "unordered_gold_count": 331,
+      "avg_generate_latency_ms": 144.76,
+      "avg_exec_latency_ms": 4.58,
+      "error_categories": {
+        "no_such_column": 248,
+        "syntax_error": 85,
+        "no_such_table": 62,
+        "OperationalError": 35,
+        "ambiguous_column": 3,
+        "no_such_function": 1,
+        "multi_statement": 1
+      },
+      "sample_matches": []
+    },
+    "final_cycle5_v3": {
+      "dataset": "birdsql/bird_mini_dev",
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "mode": "neural",
+      "evaluated_count": 500,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 75,
+      "valid_execution_rate": 0.15,
+      "execution_match_count": 0,
+      "execution_match_rate": 0.0,
+      "ordered_match_count": 0,
+      "ordered_gold_count": 169,
+      "unordered_match_count": 0,
+      "unordered_gold_count": 331,
+      "avg_generate_latency_ms": 112.39,
+      "avg_exec_latency_ms": 4.22,
+      "error_categories": {
+        "no_such_column": 248,
+        "syntax_error": 75,
+        "no_such_table": 60,
+        "OperationalError": 33,
+        "ambiguous_column": 7,
+        "multi_statement": 1,
+        "misuse_of_aggregate": 1
+      },
+      "sample_matches": []
+    }
+  },
+  "bird_mini_dev_diagnostics": {
+    "difficulty_counts": {
+      "moderate": 32,
+      "challenging": 460,
+      "simple": 8
+    },
+    "queries_fitting_96_gen_and_160_prompt_tokens_with_gold_tables": 55,
+    "single_table_fitting_256_window": 31,
+    "hybrid_simple_and_moderate_40_subset": {
+      "before_v2": {
+        "evaluated": 40,
+        "valid_execution_count": 34,
+        "execution_match_count": 0
+      },
+      "final_cycle5": {
+        "evaluated": 40,
+        "valid_execution_count": 35,
+        "execution_match_count": 0
+      }
+    },
+    "c5_identifier_hallucination_errors": 331,
+    "c5_total_exec_errors": 455,
+    "c5_identifier_hallucination_share": 0.7275,
+    "c5_v3_identifier_hallucination_errors": 308,
+    "c5_v3_total_exec_errors": 425,
+    "c5_v3_identifier_hallucination_share": 0.7247
+  },
+  "kaggledbqa_neural": {
+    "before_v2": {
+      "dataset": "KaggleDBQA",
+      "model_name": "MicroSQL-LM-4.0M-INT8-v2",
+      "mode": "neural",
+      "evaluated_count": 185,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 25,
+      "valid_execution_rate": 0.1351,
+      "execution_match_count": 0,
+      "execution_match_rate": 0.0,
+      "ordered_match_count": 0,
+      "ordered_gold_count": 87,
+      "unordered_match_count": 0,
+      "unordered_gold_count": 98,
+      "avg_generate_latency_ms": 125.29,
+      "avg_exec_latency_ms": 1.98,
+      "error_categories": {
+        "syntax_error": 58,
+        "no_such_column": 46,
+        "no_such_table": 39,
+        "OperationalError": 12,
+        "no_such_function": 4,
+        "ambiguous_column": 1
+      },
+      "sample_matches": []
+    },
+    "cycle5_v2": {
+      "dataset": "KaggleDBQA",
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "mode": "neural",
+      "evaluated_count": 185,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 32,
+      "valid_execution_rate": 0.173,
+      "execution_match_count": 4,
+      "execution_match_rate": 0.0216,
+      "ordered_match_count": 1,
+      "ordered_gold_count": 87,
+      "unordered_match_count": 3,
+      "unordered_gold_count": 98,
+      "avg_generate_latency_ms": 85.68,
+      "avg_exec_latency_ms": 1.68,
+      "error_categories": {
+        "no_such_table": 79,
+        "no_such_column": 53,
+        "syntax_error": 15,
+        "OperationalError": 4,
+        "ambiguous_column": 2
+      },
+      "sample_matches": [
+        {
+          "id": "GeoNuclearData_9",
+          "db_id": "GeoNuclearData",
+          "question": "Which country is Chinon-A3 in?",
+          "pred_sql": "SELECT Country FROM nuclear_power_plants WHERE Name = 'Chinon-A3'",
+          "gold_sql": "SELECT Country FROM nuclear_power_plants WHERE Name = \"Chinon-A3\"",
+          "ordered": false,
+          "row_count": 1
+        },
+        {
+          "id": "GeoNuclearData_14",
+          "db_id": "GeoNuclearData",
+          "question": "What is the maximum capacity of existing pressurized water reactor?",
+          "pred_sql": "SELECT MAX(capacity) FROM nuclear_power_plants",
+          "gold_sql": "SELECT max(Capacity) FROM nuclear_power_plants WHERE ReactorType = \"PWR\" and Status = \"Operational\"",
+          "ordered": false,
+          "row_count": 1
+        },
+        {
+          "id": "GreaterManchesterCrime_4",
+          "db_id": "GreaterManchesterCrime",
+          "question": "How many crimes has been conducted?",
+          "pred_sql": "SELECT COUNT(*) FROM GreaterManchesterCrime",
+          "gold_sql": "SELECT count(*) FROM GreaterManchesterCrime",
+          "ordered": false,
+          "row_count": 1
+        },
+        {
+          "id": "TheHistoryofBaseball_26",
+          "db_id": "TheHistoryofBaseball",
+          "question": "Who is the player had the highest salary in 2015?",
+          "pred_sql": "SELECT player_id FROM salary WHERE year = 2015 ORDER BY salary DESC LIMIT 1",
+          "gold_sql": "SELECT player_id FROM salary WHERE year = \"2015\" ORDER BY salary DESC LIMIT 1",
+          "ordered": true,
+          "row_count": 1
+        }
+      ]
+    },
+    "stage5a_sft_v3": {
+      "dataset": "KaggleDBQA",
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5-sft",
+      "mode": "neural",
+      "evaluated_count": 185,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 36,
+      "valid_execution_rate": 0.1946,
+      "execution_match_count": 4,
+      "execution_match_rate": 0.0216,
+      "ordered_match_count": 3,
+      "ordered_gold_count": 87,
+      "unordered_match_count": 1,
+      "unordered_gold_count": 98,
+      "avg_generate_latency_ms": 84.17,
+      "avg_exec_latency_ms": 2.19,
+      "error_categories": {
+        "no_such_table": 62,
+        "no_such_column": 61,
+        "syntax_error": 20,
+        "OperationalError": 5,
+        "no_such_function": 1
+      },
+      "sample_matches": [
+        {
+          "id": "GeoNuclearData_9",
+          "db_id": "GeoNuclearData",
+          "question": "Which country is Chinon-A3 in?",
+          "pred_sql": "SELECT Country FROM nuclear_power_plants WHERE Name = 'Chinon-A3'",
+          "gold_sql": "SELECT Country FROM nuclear_power_plants WHERE Name = \"Chinon-A3\"",
+          "ordered": false,
+          "row_count": 1
+        },
+        {
+          "id": "TheHistoryofBaseball_26",
+          "db_id": "TheHistoryofBaseball",
+          "question": "Who is the player had the highest salary in 2015?",
+          "pred_sql": "SELECT player_id FROM salary WHERE year = 2015 ORDER BY salary DESC LIMIT 1",
+          "gold_sql": "SELECT player_id FROM salary WHERE year = \"2015\" ORDER BY salary DESC LIMIT 1",
+          "ordered": true,
+          "row_count": 1
+        },
+        {
+          "id": "WhatCDHipHop_15",
+          "db_id": "WhatCDHipHop",
+          "question": "Which artist/group is most productive?",
+          "pred_sql": "SELECT artist FROM torrents ORDER BY totalSnatched DESC LIMIT 1",
+          "gold_sql": "SELECT artist FROM torrents GROUP BY artist ORDER BY count(groupName) DESC LIMIT 1",
+          "ordered": true,
+          "row_count": 1
+        },
+        {
+          "id": "WhatCDHipHop_24",
+          "db_id": "WhatCDHipHop",
+          "question": "Which artist release the most CDs?",
+          "pred_sql": "SELECT artist FROM torrents ORDER BY totalSnatched DESC LIMIT 1",
+          "gold_sql": "SELECT artist FROM torrents GROUP BY artist ORDER BY count(groupName) DESC LIMIT 1",
+          "ordered": true,
+          "row_count": 1
+        }
+      ]
+    },
+    "final_cycle5_v3": {
+      "dataset": "KaggleDBQA",
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "mode": "neural",
+      "evaluated_count": 185,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 34,
+      "valid_execution_rate": 0.1838,
+      "execution_match_count": 6,
+      "execution_match_rate": 0.0324,
+      "ordered_match_count": 5,
+      "ordered_gold_count": 87,
+      "unordered_match_count": 1,
+      "unordered_gold_count": 98,
+      "avg_generate_latency_ms": 72.18,
+      "avg_exec_latency_ms": 1.48,
+      "error_categories": {
+        "no_such_table": 62,
+        "no_such_column": 61,
+        "syntax_error": 22,
+        "OperationalError": 5,
+        "ambiguous_column": 1
+      },
+      "sample_matches": [
+        {
+          "id": "GeoNuclearData_9",
+          "db_id": "GeoNuclearData",
+          "question": "Which country is Chinon-A3 in?",
+          "pred_sql": "SELECT country FROM nuclear_power_plants WHERE Name = 'Chinon-A3'",
+          "gold_sql": "SELECT Country FROM nuclear_power_plants WHERE Name = \"Chinon-A3\"",
+          "ordered": false,
+          "row_count": 1
+        },
+        {
+          "id": "TheHistoryofBaseball_8",
+          "db_id": "TheHistoryofBaseball",
+          "question": "Which birth place has the most player awards?",
+          "pred_sql": "SELECT birth_country FROM player GROUP BY birth_country ORDER BY COUNT(*) DESC LIMIT 1",
+          "gold_sql": "SELECT birth_country FROM player as T1 JOIN player_award as T2 ON T1.player_id = T2.player_id GROUP BY T1.birth_country ORDER BY count(*) DESC LIMIT 1",
+          "ordered": true,
+          "row_count": 1
+        },
+        {
+          "id": "TheHistoryofBaseball_15",
+          "db_id": "TheHistoryofBaseball",
+          "question": "Top 10 teams with the most hall of fame players",
+          "pred_sql": "SELECT yearid FROM hall_of_fame WHERE yearid = 10",
+          "gold_sql": "SELECT T2.team_id FROM hall_of_fame as T1 JOIN salary as T2 ON T1.player_id = T2.player_id AND T1.yearid = T2.year WHERE T1.inducted = \"Y\" GROUP BY T2.team_id ORDER BY count(*) DESC LIMIT 10",
+          "ordered": true,
+          "row_count": 0
+        },
+        {
+          "id": "TheHistoryofBaseball_26",
+          "db_id": "TheHistoryofBaseball",
+          "question": "Who is the player had the highest salary in 2015?",
+          "pred_sql": "SELECT player_id FROM salary WHERE year = 2015 ORDER BY salary DESC LIMIT 1",
+          "gold_sql": "SELECT player_id FROM salary WHERE year = \"2015\" ORDER BY salary DESC LIMIT 1",
+          "ordered": true,
+          "row_count": 1
+        },
+        {
+          "id": "WhatCDHipHop_15",
+          "db_id": "WhatCDHipHop",
+          "question": "Which artist/group is most productive?",
+          "pred_sql": "SELECT artist FROM torrents ORDER BY totalSnatched DESC LIMIT 1",
+          "gold_sql": "SELECT artist FROM torrents GROUP BY artist ORDER BY count(groupName) DESC LIMIT 1",
+          "ordered": true,
+          "row_count": 1
+        }
+      ]
+    }
+  },
+  "kaggledbqa_hybrid": {
+    "before_v2": {
+      "dataset": "KaggleDBQA",
+      "model_name": "MicroSQL-LM-4.0M-INT8-v2",
+      "mode": "hybrid",
+      "evaluated_count": 185,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 96,
+      "valid_execution_rate": 0.5189,
+      "execution_match_count": 1,
+      "execution_match_rate": 0.0054,
+      "ordered_match_count": 0,
+      "ordered_gold_count": 87,
+      "unordered_match_count": 1,
+      "unordered_gold_count": 98,
+      "avg_generate_latency_ms": 119.4,
+      "avg_exec_latency_ms": 478.23,
+      "error_categories": {
+        "empty_sql": 72,
+        "timeout": 14,
+        "syntax_error": 3
+      },
+      "sample_matches": [
+        {
+          "id": "GeoNuclearData_9",
+          "db_id": "GeoNuclearData",
+          "question": "Which country is Chinon-A3 in?",
+          "pred_sql": "SELECT Country\nFROM nuclear_power_plants\nWHERE Name = 'Chinon-A3'",
+          "gold_sql": "SELECT Country FROM nuclear_power_plants WHERE Name = \"Chinon-A3\"",
+          "ordered": false,
+          "row_count": 1
+        }
+      ]
+    },
+    "cycle5_v2": {
+      "dataset": "KaggleDBQA",
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "mode": "hybrid",
+      "evaluated_count": 185,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 97,
+      "valid_execution_rate": 0.5243,
+      "execution_match_count": 2,
+      "execution_match_rate": 0.0108,
+      "ordered_match_count": 0,
+      "ordered_gold_count": 87,
+      "unordered_match_count": 2,
+      "unordered_gold_count": 98,
+      "avg_generate_latency_ms": 93.07,
+      "avg_exec_latency_ms": 479.81,
+      "error_categories": {
+        "empty_sql": 72,
+        "timeout": 14,
+        "syntax_error": 2
+      },
+      "sample_matches": [
+        {
+          "id": "GeoNuclearData_9",
+          "db_id": "GeoNuclearData",
+          "question": "Which country is Chinon-A3 in?",
+          "pred_sql": "SELECT country\nFROM nuclear_power_plants\nWHERE Name = 'Chinon-A3'",
+          "gold_sql": "SELECT Country FROM nuclear_power_plants WHERE Name = \"Chinon-A3\"",
+          "ordered": false,
+          "row_count": 1
+        },
+        {
+          "id": "GeoNuclearData_14",
+          "db_id": "GeoNuclearData",
+          "question": "What is the maximum capacity of existing pressurized water reactor?",
+          "pred_sql": "SELECT MAX(Capacity)\nFROM nuclear_power_plants",
+          "gold_sql": "SELECT max(Capacity) FROM nuclear_power_plants WHERE ReactorType = \"PWR\" and Status = \"Operational\"",
+          "ordered": false,
+          "row_count": 1
+        }
+      ]
+    },
+    "final_cycle5_v3": {
+      "dataset": "KaggleDBQA",
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "mode": "hybrid",
+      "evaluated_count": 185,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 96,
+      "valid_execution_rate": 0.5189,
+      "execution_match_count": 1,
+      "execution_match_rate": 0.0054,
+      "ordered_match_count": 0,
+      "ordered_gold_count": 87,
+      "unordered_match_count": 1,
+      "unordered_gold_count": 98,
+      "avg_generate_latency_ms": 103.08,
+      "avg_exec_latency_ms": 483.93,
+      "error_categories": {
+        "empty_sql": 72,
+        "timeout": 14,
+        "syntax_error": 2,
+        "no_such_column": 1
+      },
+      "sample_matches": [
+        {
+          "id": "GeoNuclearData_9",
+          "db_id": "GeoNuclearData",
+          "question": "Which country is Chinon-A3 in?",
+          "pred_sql": "SELECT country\nFROM nuclear_power_plants\nWHERE Name = 'Chinon-A3'",
+          "gold_sql": "SELECT Country FROM nuclear_power_plants WHERE Name = \"Chinon-A3\"",
+          "ordered": false,
+          "row_count": 1
+        }
+      ]
+    }
+  },
+  "frozen_eval": {
+    "before_v2": {
+      "model_name": "MicroSQL-LM-4.0M-INT8-v2",
+      "parameters": 4005136,
+      "quantized_disk_bytes": 3782960,
+      "generate_completion_loss": 0.5274,
+      "generate_completion_perplexity": 1.694,
+      "generate_completion_token_accuracy": 0.8737,
+      "generate_ast_schema_pass_rate": 0.85,
+      "generate_basic_sql_pass_rate": 0.9337,
+      "raw_dialect_accuracy": 1.0,
+      "raw_issue_f1": 1.0,
+      "validity_accuracy": 0.995,
+      "avg_analyze_latency_ms": 9.15,
+      "avg_generate_latency_ms": 78.8
+    },
+    "cycle5_v2": {
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "parameters": 4005136,
+      "quantized_disk_bytes": 3780549,
+      "generate_completion_loss": 0.6509,
+      "generate_completion_perplexity": 1.917,
+      "generate_completion_token_accuracy": 0.8483,
+      "generate_ast_schema_pass_rate": 0.7767,
+      "generate_basic_sql_pass_rate": 0.852,
+      "raw_dialect_accuracy": 1.0,
+      "raw_issue_f1": 1.0,
+      "validity_accuracy": 0.997,
+      "avg_analyze_latency_ms": 9.58,
+      "avg_generate_latency_ms": 81.16
+    },
+    "stage5a_sft_v3": {
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5-sft",
+      "parameters": 4005136,
+      "quantized_disk_bytes": 3780728,
+      "generate_completion_loss": 0.676,
+      "generate_completion_perplexity": 1.966,
+      "generate_completion_token_accuracy": 0.8441,
+      "generate_ast_schema_pass_rate": 0.7967,
+      "generate_basic_sql_pass_rate": 0.8367,
+      "raw_dialect_accuracy": 1.0,
+      "raw_issue_f1": 1.0,
+      "validity_accuracy": 0.995,
+      "avg_analyze_latency_ms": 8.45,
+      "avg_generate_latency_ms": 65.77
+    },
+    "final_cycle5_v3": {
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "parameters": 4005136,
+      "quantized_disk_bytes": 3780694,
+      "generate_completion_loss": 0.6845,
+      "generate_completion_perplexity": 1.983,
+      "generate_completion_token_accuracy": 0.8435,
+      "generate_ast_schema_pass_rate": 0.7933,
+      "generate_basic_sql_pass_rate": 0.8469,
+      "raw_dialect_accuracy": 1.0,
+      "raw_issue_f1": 1.0,
+      "validity_accuracy": 0.995,
+      "avg_analyze_latency_ms": 8.94,
+      "avg_generate_latency_ms": 69.19
+    }
+  },
+  "fixture_ci_gate_hybrid": {
+    "before_v2": {
+      "model_name": "MicroSQL-LM-4.0M-INT8-v2",
+      "overall": {
+        "total_cases": 51,
+        "answerable_cases": 47,
+        "executable_cases": 43,
+        "execution_match_count": 36,
+        "execution_match_rate": 0.8372,
+        "valid_execution_count": 43,
+        "valid_execution_rate": 1.0,
+        "parse_schema_match_count": 47,
+        "parse_schema_match_rate": 1.0,
+        "abstain_count": 4,
+        "abstain_rate": 0.0784,
+        "abstain_precision": 1.0,
+        "avg_latency_ms": 101.06
+      },
+      "prompt0_passed": true,
+      "prompt0_checks": "6/6",
+      "ci_gate_passed": true
+    },
+    "cycle5_v2": {
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "overall": {
+        "total_cases": 51,
+        "answerable_cases": 47,
+        "executable_cases": 43,
+        "execution_match_count": 37,
+        "execution_match_rate": 0.8605,
+        "valid_execution_count": 42,
+        "valid_execution_rate": 0.9767,
+        "parse_schema_match_count": 47,
+        "parse_schema_match_rate": 1.0,
+        "abstain_count": 4,
+        "abstain_rate": 0.0784,
+        "abstain_precision": 1.0,
+        "avg_latency_ms": 125.23
+      },
+      "prompt0_passed": true,
+      "prompt0_checks": "6/6",
+      "ci_gate_passed": true
+    },
+    "final_cycle5_v3": {
+      "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+      "overall": {
+        "total_cases": 51,
+        "answerable_cases": 47,
+        "executable_cases": 43,
+        "execution_match_count": 37,
+        "execution_match_rate": 0.8605,
+        "valid_execution_count": 43,
+        "valid_execution_rate": 1.0,
+        "parse_schema_match_count": 47,
+        "parse_schema_match_rate": 1.0,
+        "abstain_count": 4,
+        "abstain_rate": 0.0784,
+        "abstain_precision": 1.0,
+        "avg_latency_ms": 115.77
+      },
+      "prompt0_passed": true,
+      "prompt0_checks": "6/6",
+      "ci_gate_passed": true
+    }
+  }
+}

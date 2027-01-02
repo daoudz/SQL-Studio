@@ -1,0 +1,426 @@
+{
+  "checkpoint": "Phase 2 / Prompt 13 \u2014 Capacity Bump Experiment (12.6M / 1024-ctx / 4096-vocab vs 4.0M / 256-ctx / 2560-vocab)",
+  "ship_decision": "DO_NOT_SHIP",
+  "ship_criteria": {
+    "int8_under_25mb": true,
+    "pure_numpy_runtime_ok": true,
+    "fixture_ci_gate_passed": true,
+    "bird_or_kaggledbqa_material_exec_match_gain": false
+  },
+  "reason": "Although 12.6M/1024 met the <25 MB INT8 footprint (11.23 MB), ran cleanly in pure NumPy, and lifted the hybrid fixture suite to 41/43 (95.35%, P0_05 neural mssql with overruled=False), from-scratch CPU training (14,392 rows x 3 epochs = 1,458 steps, 51m51s) left the 12.6M model severely undertrained on open-domain SQL (frozen_eval PPL 15.942 vs 1.983, AST 4.33% vs 79.33%). It regressed sharply on both real benchmarks vs 4.0M/256 Cycle 5: KaggleDBQA constrained 1/185 (0.54%) vs 8/185 (4.32%) and BIRD mini-dev constrained valid-exec 58/500 (11.60%) vs 173/500 (34.60%, both 0/500 exec match) at 3-5x higher latency. Keep 4.0M/256 as the shipped tier; revisit 12.6M/1024 only with GPU full-corpus pretraining (~200k-400k rows).",
+  "embedded_tier_4m_256": {
+    "model_name": "MicroSQL-LM-4.0M-INT8-c5",
+    "parameters": 4005136,
+    "vocab_size": 2560,
+    "max_seq_len": 256,
+    "quantized_disk_bytes": 3780694,
+    "quantized_disk_mb": 3.61,
+    "bird_mini_dev_window_grounded_coverage": "22/500",
+    "bird_mini_dev_unconstrained": {
+      "evaluated_count": 500,
+      "valid_execution_count": 75,
+      "valid_execution_rate": 0.15,
+      "invalid_output_rate": 0.85,
+      "execution_match_count": 0,
+      "execution_match_rate": 0.0,
+      "avg_generate_latency_ms": 152.15,
+      "error_categories": {
+        "no_such_column": 248,
+        "syntax_error": 75,
+        "no_such_table": 60,
+        "OperationalError": 33,
+        "ambiguous_column": 7,
+        "multi_statement": 1,
+        "misuse_of_aggregate": 1
+      }
+    },
+    "bird_mini_dev_constrained": {
+      "evaluated_count": 500,
+      "valid_execution_count": 173,
+      "valid_execution_rate": 0.346,
+      "invalid_output_rate": 0.654,
+      "execution_match_count": 0,
+      "execution_match_rate": 0.0,
+      "avg_generate_latency_ms": 164.17,
+      "error_categories": {
+        "no_such_column": 161,
+        "syntax_error": 122,
+        "OperationalError": 31,
+        "ambiguous_column": 9,
+        "timeout": 1,
+        "multi_statement": 1,
+        "misuse_of_aggregate": 1,
+        "no_such_function": 1
+      }
+    },
+    "kaggledbqa_unconstrained": {
+      "evaluated_count": 185,
+      "valid_execution_count": 34,
+      "valid_execution_rate": 0.1838,
+      "invalid_output_rate": 0.8162,
+      "execution_match_count": 6,
+      "execution_match_rate": 0.0324,
+      "ordered_match_count": 5,
+      "unordered_match_count": 1,
+      "avg_generate_latency_ms": 107.87,
+      "error_categories": {
+        "no_such_table": 62,
+        "no_such_column": 61,
+        "syntax_error": 22,
+        "OperationalError": 5,
+        "ambiguous_column": 1
+      },
+      "sample_matches": [
+        {
+          "id": "GeoNuclearData_9",
+          "db_id": "GeoNuclearData",
+          "question": "Which country is Chinon-A3 in?",
+          "pred_sql": "SELECT country FROM nuclear_power_plants WHERE Name = 'Chinon-A3'",
+          "gold_sql": "SELECT Country FROM nuclear_power_plants WHERE Name = \"Chinon-A3\"",
+          "ordered": false,
+          "row_count": 1
+        },
+        {
+          "id": "TheHistoryofBaseball_8",
+          "db_id": "TheHistoryofBaseball",
+          "question": "Which birth place has the most player awards?",
+          "pred_sql": "SELECT birth_country FROM player GROUP BY birth_country ORDER BY COUNT(*) DESC LIMIT 1",
+          "gold_sql": "SELECT birth_country FROM player as T1 JOIN player_award as T2 ON T1.player_id = T2.player_id GROUP BY T1.birth_country ORDER BY count(*) DESC LIMIT 1",
+          "ordered": true,
+          "row_count": 1
+        },
+        {
+          "id": "TheHistoryofBaseball_15",
+          "db_id": "TheHistoryofBaseball",
+          "question": "Top 10 teams with the most hall of fame players",
+          "pred_sql": "SELECT yearid FROM hall_of_fame WHERE yearid = 10",
+          "gold_sql": "SELECT T2.team_id FROM hall_of_fame as T1 JOIN salary as T2 ON T1.player_id = T2.player_id AND T1.yearid = T2.year WHERE T1.inducted = \"Y\" GROUP BY T2.team_id ORDER BY count(*) DESC LIMIT 10",
+          "ordered": true,
+          "row_count": 0
+        },
+        {
+          "id": "TheHistoryofBaseball_26",
+          "db_id": "TheHistoryofBaseball",
+          "question": "Who is the player had the highest salary in 2015?",
+          "pred_sql": "SELECT player_id FROM salary WHERE year = 2015 ORDER BY salary DESC LIMIT 1",
+          "gold_sql": "SELECT player_id FROM salary WHERE year = \"2015\" ORDER BY salary DESC LIMIT 1",
+          "ordered": true,
+          "row_count": 1
+        },
+        {
+          "id": "WhatCDHipHop_15",
+          "db_id": "WhatCDHipHop",
+          "question": "Which artist/group is most productive?",
+          "pred_sql": "SELECT artist FROM torrents ORDER BY totalSnatched DESC LIMIT 1",
+          "gold_sql": "SELECT artist FROM torrents GROUP BY artist ORDER BY count(groupName) DESC LIMIT 1",
+          "ordered": true,
+          "row_count": 1
+        }
+      ]
+    },
+    "kaggledbqa_constrained": {
+      "evaluated_count": 185,
+      "valid_execution_count": 71,
+      "valid_execution_rate": 0.3838,
+      "invalid_output_rate": 0.6162,
+      "execution_match_count": 8,
+      "execution_match_rate": 0.0432,
+      "ordered_match_count": 5,
+      "unordered_match_count": 3,
+      "avg_generate_latency_ms": 115.34,
+      "error_categories": {
+        "no_such_column": 61,
+        "syntax_error": 41,
+        "OperationalError": 6,
+        "no_such_function": 2,
+        "ambiguous_column": 2,
+        "no_such_table": 1,
+        "timeout": 1
+      },
+      "sample_matches": [
+        {
+          "id": "GeoNuclearData_9",
+          "db_id": "GeoNuclearData",
+          "question": "Which country is Chinon-A3 in?",
+          "pred_sql": "SELECT country FROM nuclear_power_plants WHERE Name = 'Chinon-A3'",
+          "gold_sql": "SELECT Country FROM nuclear_power_plants WHERE Name = \"Chinon-A3\"",
+          "ordered": false,
+          "row_count": 1
+        },
+        {
+          "id": "GreaterManchesterCrime_4",
+          "db_id": "GreaterManchesterCrime",
+          "question": "How many crimes has been conducted?",
+          "pred_sql": "SELECT COUNT(*) FROM GreaterManchesterCrime",
+          "gold_sql": "SELECT count(*) FROM GreaterManchesterCrime",
+          "ordered": false,
+          "row_count": 1
+        },
+        {
+          "id": "GreaterManchesterCrime_7",
+          "db_id": "GreaterManchesterCrime",
+          "question": "How many crimes were classified as \"Drugs\"?",
+          "pred_sql": "SELECT COUNT(*) FROM GreaterManchesterCrime WHERE type = 'Drugs'",
+          "gold_sql": "SELECT count(*) FROM GreaterManchesterCrime WHERE Type LIKE \"%Drug%\"",
+          "ordered": false,
+          "row_count": 1
+        },
+        {
+          "id": "TheHistoryofBaseball_8",
+          "db_id": "TheHistoryofBaseball",
+          "question": "Which birth place has the most player awards?",
+          "pred_sql": "SELECT birth_country FROM player GROUP BY birth_country ORDER BY COUNT(*) DESC LIMIT 1",
+          "gold_sql": "SELECT birth_country FROM player as T1 JOIN player_award as T2 ON T1.player_id = T2.player_id GROUP BY T1.birth_country ORDER BY count(*) DESC LIMIT 1",
+          "ordered": true,
+          "row_count": 1
+        },
+        {
+          "id": "TheHistoryofBaseball_15",
+          "db_id": "TheHistoryofBaseball",
+          "question": "Top 10 teams with the most hall of fame players",
+          "pred_sql": "SELECT yearid FROM hall_of_fame WHERE yearid = 10",
+          "gold_sql": "SELECT T2.team_id FROM hall_of_fame as T1 JOIN salary as T2 ON T1.player_id = T2.player_id AND T1.yearid = T2.year WHERE T1.inducted = \"Y\" GROUP BY T2.team_id ORDER BY count(*) DESC LIMIT 10",
+          "ordered": true,
+          "row_count": 0
+        }
+      ]
+    },
+    "fixture_hybrid_constrained": {
+      "total_cases": 51,
+      "answerable_cases": 47,
+      "executable_cases": 43,
+      "execution_match_count": 38,
+      "execution_match_rate": 0.8837,
+      "valid_execution_count": 41,
+      "valid_execution_rate": 0.9535,
+      "parse_schema_match_count": 47,
+      "parse_schema_match_rate": 1.0,
+      "abstain_count": 4,
+      "abstain_rate": 0.0784,
+      "abstain_precision": 1.0,
+      "total_repair_rounds": 0,
+      "avg_repair_rounds": 0.0,
+      "neural_draft_invalid_rate": 0.234,
+      "final_invalid_rate": 0.0,
+      "avg_latency_ms": 142.11
+    },
+    "frozen_eval": {
+      "perplexity": 1.983,
+      "ast_schema_pass_rate": 0.7933,
+      "basic_sql_pass_rate": 0.8469,
+      "raw_dialect_accuracy": 1.0,
+      "raw_issue_f1": 1.0,
+      "validity_accuracy": 0.995,
+      "avg_generate_latency_ms": 69.19
+    }
+  },
+  "experiment_12m_1024": {
+    "model_name": "MicroSQL-LM-12.6M-1024-INT8",
+    "parameters": 12594832,
+    "vocab_size": 4096,
+    "max_seq_len": 1024,
+    "quantized_disk_bytes": 11778074,
+    "quantized_disk_mb": 11.23,
+    "training_seconds": 3108.68,
+    "sft_mix_counts": {
+      "real_short_med": 7500,
+      "real_long_449_896": 168,
+      "synthetic_train": 3000,
+      "rft_correct": 724,
+      "anchor_replay": 3000,
+      "dropped_ungrounded": 692,
+      "dropped_too_long": 58
+    },
+    "sft_history": [
+      {
+        "epoch": 1,
+        "steps": 486,
+        "train_loss": 2.9795,
+        "epoch_seconds": 959.5,
+        "val_lm_loss": 2.788,
+        "val_gen_ppl": 17.845,
+        "val_raw_dialect_acc": 0.9259,
+        "val_raw_issue_f1": 0.5,
+        "val_validity_acc": 0.8108
+      },
+      {
+        "epoch": 2,
+        "steps": 486,
+        "train_loss": 1.2158,
+        "epoch_seconds": 950.92,
+        "val_lm_loss": 2.1046,
+        "val_gen_ppl": 9.511,
+        "val_raw_dialect_acc": 0.963,
+        "val_raw_issue_f1": 0.7826,
+        "val_validity_acc": 0.9414
+      },
+      {
+        "epoch": 3,
+        "steps": 486,
+        "train_loss": 0.8334,
+        "epoch_seconds": 952.92,
+        "val_lm_loss": 1.9108,
+        "val_gen_ppl": 7.814,
+        "val_raw_dialect_acc": 1.0,
+        "val_raw_issue_f1": 0.7965,
+        "val_validity_acc": 0.9595
+      }
+    ],
+    "dpo_history": [
+      {
+        "epoch": 1,
+        "steps_run": 46,
+        "early_stopped": false,
+        "loss": 1.5858,
+        "dpo_loss": 0.6053,
+        "sft_loss": 0.9805,
+        "pref_acc": 0.7758,
+        "margin": 0.2107,
+        "epoch_seconds": 172.39,
+        "val_lm_loss": 1.9194,
+        "val_gen_ppl": 7.923,
+        "val_raw_dialect_acc": 1.0,
+        "val_raw_issue_f1": 0.8036,
+        "val_validity_acc": 0.955
+      }
+    ],
+    "bird_mini_dev_window_grounded_coverage": "246/500",
+    "bird_mini_dev_unconstrained": {
+      "evaluated_count": 500,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 11,
+      "valid_execution_rate": 0.022,
+      "execution_match_count": 0,
+      "execution_match_rate": 0.0,
+      "ordered_match_count": 0,
+      "unordered_match_count": 0,
+      "avg_generate_latency_ms": 683.5,
+      "error_categories": {
+        "no_such_table": 241,
+        "OperationalError": 165,
+        "syntax_error": 61,
+        "no_such_column": 20,
+        "ambiguous_column": 2
+      },
+      "failure_class_counts": {
+        "date": 73,
+        "join": 466,
+        "analytic": 16,
+        "schema-link": 263,
+        "dialect": 0
+      }
+    },
+    "bird_mini_dev_constrained": {
+      "evaluated_count": 500,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 58,
+      "valid_execution_rate": 0.116,
+      "execution_match_count": 0,
+      "execution_match_rate": 0.0,
+      "ordered_match_count": 0,
+      "unordered_match_count": 0,
+      "avg_generate_latency_ms": 857.11,
+      "error_categories": {
+        "syntax_error": 202,
+        "OperationalError": 123,
+        "no_such_column": 91,
+        "no_such_table": 24,
+        "ambiguous_column": 2
+      },
+      "failure_class_counts": {
+        "date": 82,
+        "join": 460,
+        "analytic": 18,
+        "schema-link": 117,
+        "dialect": 0
+      }
+    },
+    "kaggledbqa_unconstrained": {
+      "evaluated_count": 185,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 3,
+      "valid_execution_rate": 0.0162,
+      "execution_match_count": 0,
+      "execution_match_rate": 0.0,
+      "ordered_match_count": 0,
+      "unordered_match_count": 0,
+      "avg_generate_latency_ms": 230.33,
+      "error_categories": {
+        "no_such_table": 158,
+        "no_such_column": 11,
+        "OperationalError": 7,
+        "syntax_error": 6
+      },
+      "failure_class_counts": {
+        "date": 4,
+        "join": 39,
+        "analytic": 1,
+        "schema-link": 169,
+        "dialect": 0
+      }
+    },
+    "kaggledbqa_constrained": {
+      "evaluated_count": 185,
+      "dropped_vs_manifest": 0,
+      "valid_execution_count": 38,
+      "valid_execution_rate": 0.2054,
+      "execution_match_count": 1,
+      "execution_match_rate": 0.0054,
+      "ordered_match_count": 1,
+      "unordered_match_count": 0,
+      "avg_generate_latency_ms": 468.14,
+      "error_categories": {
+        "syntax_error": 81,
+        "no_such_column": 30,
+        "ambiguous_column": 13,
+        "no_such_table": 12,
+        "OperationalError": 11
+      },
+      "failure_class_counts": {
+        "date": 10,
+        "join": 51,
+        "analytic": 2,
+        "schema-link": 55,
+        "dialect": 0
+      }
+    },
+    "fixture_hybrid_constrained": {
+      "total_cases": 51,
+      "answerable_cases": 47,
+      "executable_cases": 43,
+      "execution_match_count": 41,
+      "execution_match_rate": 0.9535,
+      "valid_execution_count": 43,
+      "valid_execution_rate": 1.0,
+      "parse_schema_match_count": 47,
+      "parse_schema_match_rate": 1.0,
+      "abstain_count": 4,
+      "abstain_rate": 0.0784,
+      "abstain_precision": 1.0,
+      "total_repair_rounds": 0,
+      "avg_repair_rounds": 0.0,
+      "neural_draft_invalid_rate": 0.1702,
+      "final_invalid_rate": 0.0,
+      "failure_class_counts": {
+        "date": 0,
+        "join": 0,
+        "analytic": 1,
+        "schema-link": 0,
+        "dialect": 0
+      },
+      "avg_latency_ms": 415.26,
+      "prompt0_passed": true,
+      "p0_05_overruled": false,
+      "ci_gate_passed": true
+    },
+    "frozen_eval": {
+      "perplexity": 15.942,
+      "ast_schema_pass_rate": 0.0433,
+      "basic_sql_pass_rate": 0.0255,
+      "raw_dialect_accuracy": 0.984,
+      "raw_issue_f1": 0.8077,
+      "validity_accuracy": 0.953,
+      "avg_generate_latency_ms": 175.72
+    }
+  }
+}

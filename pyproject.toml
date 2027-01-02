@@ -55,7 +55,7 @@ Repository = "https://github.com/daoudz/SQL-Studio"
 "Hugging Face" = "https://huggingface.co/daoud88/MicroSQL-LLM"
 
 [tool.setuptools.packages.find]
-include = ["app*", "agent*", "db_connectors*", "micro_llm*", "sql_engine*"]
+include = ["app*", "agent*", "db_connectors*", "micro_llm*", "sql_engine*", "data_gen*"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]

@@ -25,7 +25,7 @@ jobs:
           pip install ruff pyyaml
 
       - name: Lint with ruff
-        run: python -m ruff check micro_llm sql_engine evals db_connectors agent app scripts tests
+        run: python -m ruff check micro_llm sql_engine evals data_gen db_connectors agent app scripts tests
 
       - name: Run pytest test suite
         run: python -m pytest -v

@@ -23,6 +23,12 @@ from typing import Any
 from evals.fixture_db import FIXTURE_SCHEMA, create_fixture_db
 from evals.golden_sets import ALL_GOLDEN_CASES, GoldenCase
 from micro_llm.execution_eval import execute_sqlite_query, has_top_level_order_by, results_match
+from micro_llm.hard_mining import (
+    build_failure_dashboard,
+    classify_failure_classes,
+    empty_failure_class_counts,
+    load_events,
+)
 from micro_llm.sdk import MicroSQLClient
 from sql_engine.parser import parse_sql
 from sql_engine.transpiler import transpile_sql
@@ -174,6 +180,14 @@ def _aggregate_bucket(records: list[dict[str, Any]]) -> dict[str, Any]:
     valid_execs = sum(1 for r in executable if r["valid_execution"])
     parse_schema_ok = sum(1 for r in answerable if r["parse_schema_match"])
     latencies = [r["latency_ms"] for r in records]
+    repair_rounds_list = [int(r.get("repair_rounds", 0)) for r in records]
+    neural_draft_invalid = sum(1 for r in answerable if not r.get("neural_candidate_valid", False))
+    final_invalid = sum(1 for r in answerable if not r.get("abstained", False) and not r.get("parse_schema_match", False))
+    fc_counts = empty_failure_class_counts()
+    for r in records:
+        for fc in r.get("failure_classes", ()):
+            if fc in fc_counts:
+                fc_counts[fc] += 1
 
     return {
         "total_cases": total,
@@ -188,6 +202,11 @@ def _aggregate_bucket(records: list[dict[str, Any]]) -> dict[str, Any]:
         "abstain_count": len(abstained),
         "abstain_rate": round(len(abstained) / total, 4) if total else 0.0,
         "abstain_precision": round(len(true_abstains) / len(abstained), 4) if abstained else None,
+        "total_repair_rounds": sum(repair_rounds_list),
+        "avg_repair_rounds": round(sum(repair_rounds_list) / total, 4) if total else 0.0,
+        "neural_draft_invalid_rate": round(neural_draft_invalid / len(answerable), 4) if answerable else None,
+        "final_invalid_rate": round(final_invalid / len(answerable), 4) if answerable else None,
+        "failure_class_counts": fc_counts,
         "avg_latency_ms": round(sum(latencies) / len(latencies), 2) if latencies else 0.0,
     }
 
@@ -223,6 +242,7 @@ def run_team_eval(
     cases: tuple[GoldenCase, ...] | list[GoldenCase] = ALL_GOLDEN_CASES,
     mode: str = "hybrid",
     model_dir: str | Path | None = None,
+    constrained_decoding: bool = True,
 ) -> dict[str, Any]:
     """Run the full team golden-query evaluation suite against the deterministic SQLite fixture DB."""
     cli = client if client is not None else MicroSQLClient(model_dir=model_dir, mode=mode)
@@ -237,6 +257,7 @@ def run_team_eval(
                 prompt=case.question,
                 dialect=case.dialect,
                 schema_tables=case.schema_tables,
+                constrained_decoding=constrained_decoding,
             )
             elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
@@ -247,9 +268,11 @@ def run_team_eval(
             valid_execution = False
             execution_match = False
             exec_error: str | None = None
+            val_codes: list[str] = []
 
             if not case.expect_abstain and not abstained and pred_sql:
                 v = validate_sql(pred_sql, dialect=case.dialect, schema_tables=case.schema_tables, strict_schema=True)
+                val_codes = [i.code for i in v.issues if i.severity == "ERROR"]
                 parse_schema_match = v.valid and _matches_category_construct(pred_sql, case)
 
                 if case.sqlite_gold_sql:
@@ -269,6 +292,25 @@ def run_team_eval(
                     else:
                         exec_error = pred_exec.error
 
+            is_failure = (
+                (not case.expect_abstain and (abstained or not parse_schema_match or (case.sqlite_gold_sql and not execution_match)))
+                or (int(gen.get("repair_rounds", 0)) > 0)
+            )
+            failure_classes = (
+                classify_failure_classes(
+                    question=case.question,
+                    sql=pred_sql or case.gold_sql,
+                    dialect=case.dialect,
+                    validator_codes=val_codes,
+                    abstain_reason=gen.get("abstain_reason"),
+                    repair_log=gen.get("repair_log") or (),
+                    exec_error=exec_error,
+                    schema_tables=case.schema_tables,
+                )
+                if is_failure
+                else []
+            )
+
             records.append(
                 {
                     "case_id": case.case_id,
@@ -283,6 +325,9 @@ def run_team_eval(
                     "execution_match": execution_match,
                     "confidence": gen.get("confidence"),
                     "repair_rounds": gen.get("repair_rounds", 0),
+                    "neural_candidate_valid": bool(gen.get("neural_candidate_valid", False)),
+                    "constrained_steps": int(gen.get("neural_telemetry", {}).get("constrained_steps", 0)),
+                    "failure_classes": failure_classes,
                     "latency_ms": elapsed_ms,
                     "exec_error": exec_error,
                 }
@@ -305,7 +350,9 @@ def run_team_eval(
     return {
         "sdk_mode": cli.mode,
         "model_name": cli.engine.cfg.model_name,
+        "constrained_decoding": constrained_decoding,
         "overall": overall,
+        "failure_class_counts": overall["failure_class_counts"],
         "by_dialect": by_dialect,
         "by_complexity": by_complexity,
         "prompt0_regressions": prompt0,
@@ -359,13 +406,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--mode", choices=["hybrid", "neural"], default="hybrid")
     parser.add_argument("--model-dir", default=None)
+    parser.add_argument("--no-constrained", dest="constrained_decoding", action="store_false", default=True)
+    parser.add_argument("--hard-mining-log", default=None, help="Optional local hard-mining JSONL to attach trend dashboard.")
     parser.add_argument("--baseline", default=str(DEFAULT_BASELINE_PATH))
     parser.add_argument("--write-baseline", action="store_true", help="Write measured summary to --baseline")
     parser.add_argument("--ci-gate", action="store_true", help="Enforce CI regression gate (exit 1 on failure)")
     parser.add_argument("--output", default=None, help="Optional JSON report output file")
     args = parser.parse_args(argv)
 
-    report = run_team_eval(mode=args.mode, model_dir=args.model_dir)
+    report = run_team_eval(
+        mode=args.mode,
+        model_dir=args.model_dir,
+        constrained_decoding=args.constrained_decoding,
+    )
+    if args.hard_mining_log:
+        hm_events = load_events(args.hard_mining_log)
+        report["hard_mining_dashboard"] = build_failure_dashboard(hm_events)
 
     if args.write_baseline:
         summary_only = {k: v for k, v in report.items() if k != "cases"}
