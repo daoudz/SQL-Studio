@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0",
+  "generated_at_utc": "2027-01-02T08:13:07.582249+00:00",
+  "seed": 42,
+  "k_per_question": 8,
+  "questions_selected_real": 320,
+  "questions_selected_synthetic": 180,
+  "questions_total": 500,
+  "questions_with_correct_candidate": 23,
+  "questions_with_preference_pairs": 499,
+  "total_candidates_evaluated": 4000,
+  "candidate_labels": {
+    "correct": 37,
+    "invalid": 1149,
+    "plausible_exec_wrong": 1216,
+    "plausible_parse_wrong": 1598
+  },
+  "rft_rows": 26,
+  "rft_origins": {
+    "hybrid": 12,
+    "neural_t0.00": 6,
+    "neural_t0.25": 1,
+    "neural_t0.45": 3,
+    "neural_t0.65": 2,
+    "neural_t0.80": 2
+  },
+  "rft_sha256": "a57c02ea5393e0a8ae6e6043aff946ce2262df4648ce1957788bd29512e3eaa7",
+  "preference_pairs": 1470,
+  "pair_chosen_sources": {
+    "gold_sql": 1404,
+    "hybrid": 33,
+    "neural_t0.00": 12,
+    "neural_t0.25": 3,
+    "neural_t0.45": 6,
+    "neural_t0.65": 6,
+    "neural_t0.80": 6
+  },
+  "pair_rejected_labels": {
+    "plausible_exec_wrong": 925,
+    "plausible_parse_wrong": 545
+  },
+  "pairs_sha256": "2cef663973f9907574a0abf57f5d33696bcd3907a8bd5e4553475e8bb91b7912",
+  "elapsed_seconds": 382.64
+}

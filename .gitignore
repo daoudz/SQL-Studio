@@ -42,9 +42,15 @@ data/generated/*.jsonl
 data/generated/*.db
 !data/generated/manifest.json
 !data/generated/real_manifest.json
+!data/generated/rft_manifest.json
+!data/generated/cycle5_eval_comparison.json
 
 # Downloaded real training caches (CoSQL train JSON & 140 train SQLite DBs — CC BY-SA 4.0)
 data/real_cache/
+
+# Cycle 5 generated GGUF & temporary SFT ablation directory (GGUF reproducible via micro_llm.export_gguf)
+models/cycle5/micro_sql_llm.gguf
+models/cycle5_sft/
 
 # Standalone MicroSQL-LLM sub-project checkout (published to separate repo)
 /MicroSQL-LLM/
