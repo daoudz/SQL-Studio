@@ -155,7 +155,7 @@ def _get_tokenizer_cache(tokenizer: MicroSQLTokenizer) -> _TokenizerConstraintCa
             mask[idx] = True
             paren_deltas.append(0)
             continue
-        if tok in special_set or idx == pad_id or tok == "":
+        if tok in special_set or idx == pad_id or tok == "" or tok.startswith("<|extra_"):
             mask[idx] = False
             paren_deltas.append(0)
             continue

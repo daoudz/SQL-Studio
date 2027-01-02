@@ -46,6 +46,7 @@ data/generated/*.db
 !data/generated/rft_manifest_v2.json
 !data/generated/cycle5_eval_comparison.json
 !data/generated/prompt11_constrained_eval.json
+!data/generated/prompt13_capacity_comparison.json
 
 # Downloaded real training caches (CoSQL train JSON & 140 train SQLite DBs — CC BY-SA 4.0)
 data/real_cache/
@@ -56,6 +57,8 @@ data/hard_mining/
 # Cycle 5 generated GGUF & temporary SFT ablation directory (GGUF reproducible via micro_llm.export_gguf)
 models/cycle5/micro_sql_llm.gguf
 models/cycle5_sft/
+# Unshipped Prompt 13 experimental weights (DO_NOT_SHIP verdict; reproducible via micro_llm.train_capacity12m)
+models/exp_12m_1024/
 
 # Standalone MicroSQL-LLM sub-project checkout (published to separate repo)
 /MicroSQL-LLM/
