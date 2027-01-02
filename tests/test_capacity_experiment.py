@@ -105,3 +105,105 @@ def test_capacity_12m_tiny_end_to_end_export_and_numpy_constrained(tmp_path: Pat
     )
     assert gen["constrained_decoding"] is True
     assert "<|extra_" not in gen["text"]
+
+
+def test_capacity_12m_device_grad_accum_hf_stream_and_resume(tmp_path: Path) -> None:
+    pytest.importorskip("torch")
+    from micro_llm.train_capacity12m import select_device, train_capacity_12m
+
+    assert select_device("cpu").type == "cpu"
+    assert select_device("auto").type in ("cuda", "mps", "cpu")
+
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    (cache_dir / "train.jsonl").write_text(
+        json.dumps(
+            {
+                "dialect": "sqlite",
+                "prompt": "Show all orders",
+                "sql": "SELECT order_id FROM orders",
+                "schema_tables": {"orders": ["order_id", "status"]},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    real_j = tmp_path / "real.jsonl"
+    real_j.write_text(
+        json.dumps(
+            {
+                "source": "bird_train",
+                "dialect": "sqlite",
+                "question": "Count items in category TECH",
+                "gold_sql": "SELECT COUNT(*) FROM items WHERE category = 'TECH'",
+                "schema_tables": {"items": ["item_id", "category", "price"]},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    tiny_cfg = MicroSQLConfig(
+        model_name="tiny-cap-resume",
+        vocab_size=256,
+        d_model=32,
+        n_layers=1,
+        n_heads=4,
+        n_kv_heads=2,
+        d_ff=64,
+        max_seq_len=1024,
+        has_validity_head=True,
+    )
+    out_dir = tmp_path / "exp_resume"
+    sft_dir = tmp_path / "exp_resume_sft"
+
+    # Run epoch 1
+    m1 = train_capacity_12m(
+        output_dir=out_dir,
+        save_sft_dir=sft_dir,
+        real_jsonl_path=real_j,
+        synthetic_jsonl_path=tmp_path / "none.jsonl",
+        rft_paths=[],
+        pairs_jsonl_path=tmp_path / "no_pairs.jsonl",
+        cache_dir=cache_dir,
+        vocab_size=256,
+        max_seq_len=1024,
+        epochs_sft=1,
+        epochs_dpo=0,
+        batch_size_sft=1,
+        grad_accum=2,
+        hf_train_samples=1,
+        anchor_samples=0,
+        device_name="cpu",
+        amp="none",
+        export_gguf_flag=False,
+        cfg_override=tiny_cfg,
+    )
+    assert m1["sft_mix_counts"]["hf_train_pretrain"] == 1
+    assert (out_dir / "checkpoint_latest.pt").is_file()
+    assert (sft_dir / "micro_sql_llm.npz").is_file()
+    assert len(m1["sft_history"]) == 1
+
+    # Resume to epoch 2
+    m2 = train_capacity_12m(
+        output_dir=out_dir,
+        real_jsonl_path=real_j,
+        synthetic_jsonl_path=tmp_path / "none.jsonl",
+        rft_paths=[],
+        pairs_jsonl_path=tmp_path / "no_pairs.jsonl",
+        cache_dir=cache_dir,
+        vocab_size=256,
+        max_seq_len=1024,
+        epochs_sft=2,
+        epochs_dpo=0,
+        batch_size_sft=1,
+        grad_accum=2,
+        hf_train_samples=1,
+        anchor_samples=0,
+        device_name="cpu",
+        amp="none",
+        resume=True,
+        export_gguf_flag=False,
+        cfg_override=tiny_cfg,
+    )
+    assert [r["epoch"] for r in m2["sft_history"]] == [1, 2]
+
